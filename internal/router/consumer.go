@@ -13,8 +13,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/protobuf/proto"
 
+	pb "notification-service/gen/go/notification/v1"
 	"notification-service/internal/domain"
-	pb "notification-service/internal/events/notification/v1"
 	"notification-service/internal/kafkax"
 )
 

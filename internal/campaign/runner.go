@@ -131,7 +131,7 @@ func (r *Runner) RunCampaign(ctx context.Context, id string) error {
 	if err != nil {
 		return r.fail(ctx, c, err)
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	rd := bufio.NewReaderSize(body, 1<<20)
 	if c.Offset == 0 {
 		line, _, err := readLine(rd)
@@ -198,7 +198,7 @@ func (r *Runner) header(ctx context.Context, c *dynamo.Campaign) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	defer body.Close()
+	defer func() { _ = body.Close() }()
 	line, _, _ := readLine(bufio.NewReader(body))
 	if !isHeader(line) {
 		return []string{"user_id"}, nil

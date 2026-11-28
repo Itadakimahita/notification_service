@@ -16,12 +16,13 @@ Averages hide all of these, which is why no panel shows one. When p50 is low but
 
 ## Dashboard
 
-Grafana, "Notification Platform" (`deploy/grafana/dashboards/notification-platform.json`, 44 panels). Do not edit the JSON by hand: change `scripts/gen_dashboard.py` and run it. `scripts/check_dashboard.py` evaluates every panel expression against a running Prometheus and fails if one is invalid.
+Grafana, "Notification Platform" (`deploy/grafana/dashboards/notification-platform.json`, 53 panels). Do not edit the JSON by hand: change `scripts/gen_dashboard.py` and run it. `scripts/check_dashboard.py` evaluates every panel expression against a running Prometheus and fails if one is invalid.
 
 | Row | Answers |
 |---|---|
 | Overview | Are we healthy right now? Accept rate, enqueue p95 against the 100 ms target, 5xx ratio, total lag, DLQ size, targets up |
 | API | Latency p50/p95/p99 for the enqueue route and per route, errors by status, inbox API latency |
+| API protocols: REST vs gRPC | Rate per protocol and call, server CPU per 1k requests, client-observed p50/p99 and wire bytes per call (benchmark only), error ratio, handler latency per call. Fill it with `./scripts/protobench.sh grafana` |
 | Outbox relay and scheduler | Is the relay keeping up with accepted traffic? Do both own their shards? |
 | Router | Routing time p50/p95/p99 and results (ok, retry, poison) |
 | Workers and providers | Outcomes per channel, success ratio, provider latency p50/p95/p99 per channel, retries, dead letters, breaker and rate limiting |
@@ -35,7 +36,8 @@ Grafana, "Notification Platform" (`deploy/grafana/dashboards/notification-platfo
 
 | Metric | Type | Labels | Emitted by | Meaning |
 |---|---|---|---|---|
-| `http_request_duration_seconds` | histogram | method, route, status | api, status, inapp | Request latency by route pattern (never raw paths) |
+| `http_request_duration_seconds` | histogram | method, route, status | api, status, inapp | Request latency by route pattern (never raw paths). Buckets start at 0.5 ms |
+| `grpc_request_duration_seconds` | histogram | method, code | api (gRPC on :50051) | gRPC handler latency, same buckets as the HTTP histogram. Excludes protobuf decode |
 | `relay_published_total` | counter | | relay | Events published from DynamoDB Streams to Kafka |
 | `relay_owned_shards` | gauge | | relay | Stream shards this instance leases |
 | `router_processed_total` | counter | result | router | ok, retry, poison |
@@ -53,6 +55,11 @@ Grafana, "Notification Platform" (`deploy/grafana/dashboards/notification-platfo
 | `mockprovider_requests_total` | counter | kind, code | mockprovider | Local runs only |
 | `kafka_consumer_lag` | gauge | group, topic | lagexporter | Messages behind the log end |
 | `notification_dlq_depth` | gauge | topic | lagexporter | Messages retained in a DLQ topic (replay does not delete) |
+| `protobench_client_request_duration_seconds` | histogram | proto, op | protobench client | Benchmark only: client-observed latency (encode, network, decode), buckets from 50 µs |
+| `protobench_client_requests_total` | counter | proto, op, result | protobench client | Benchmark only: calls by ok or error |
+| `protobench_client_wire_bytes_total` | counter | proto, op | protobench client | Benchmark only: bytes read and written on client sockets |
+
+Scrape jobs `protobench` (bench server, :9111) and `protobench-client` (:9112 to :9114) are only up while `./scripts/protobench.sh grafana` runs, so ServiceDown ignores them.
 
 Go runtime and process metrics (`go_*`, `process_*`) come from the client library in every service.
 
@@ -74,4 +81,4 @@ The API starts a span `notification.accept` and stores its W3C `traceparent` on 
 | ProviderBreakerOpen | a provider circuit breaker is open |
 | RelayHasNoShards | no relay instance owns a stream shard. DynamoDB Streams keep records for 24 hours, so this must be fixed within a day or accepted notifications are lost |
 | SchedulerHasNoShards | delayed notifications will not fire |
-| ServiceDown | a scrape target is unreachable |
+| ServiceDown | a scrape target is unreachable (benchmark jobs excluded) |

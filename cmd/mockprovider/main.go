@@ -104,14 +104,14 @@ func (s *server) deliver(kind, notificationID, providerID string) {
 		"notification_id": notificationID, "channel": kind, "provider_message_id": providerID, "status": "delivered",
 	})
 	for attempt := 0; attempt < 6; attempt++ {
-		req, err := http.NewRequest(http.MethodPost, s.webhook, bytes.NewReader(body))
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.webhook, bytes.NewReader(body))
 		if err != nil {
 			return
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Webhook-Key", s.key)
 		if resp, err := s.client.Do(req); err == nil {
-			resp.Body.Close()
+			_ = resp.Body.Close()
 			if resp.StatusCode/100 == 2 {
 				return
 			}

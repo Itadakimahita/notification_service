@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package notification.v1;
 
-option go_package = "notification-service/internal/events/notification/v1;notificationv1";
+option go_package = "notification-service/gen/go/notification/v1;notificationv1";
 
 message NotificationRequested {
   string notification_id = 1;

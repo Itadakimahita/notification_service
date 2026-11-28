@@ -17,7 +17,7 @@ func TestRedisDedupeStates(t *testing.T) {
 		t.Skip("REDIS_ADDR not set")
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	d := RedisDedupe{RDB: rdb}
 	ctx := context.Background()
 	key := fmt.Sprintf("sent:test:%d", time.Now().UnixNano())

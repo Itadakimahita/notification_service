@@ -1,4 +1,4 @@
-package api
+package rest
 
 import (
 	"context"
@@ -73,7 +73,7 @@ func (s *Server) putPreferences(w http.ResponseWriter, r *http.Request) {
 			httpx.Error(w, http.StatusBadRequest, "invalid category or channel")
 			return
 		}
-		if (p.QuietStart != "" || p.QuietEnd != "") && !(router.ValidClock(p.QuietStart) && router.ValidClock(p.QuietEnd)) {
+		if (p.QuietStart != "" || p.QuietEnd != "") && (!router.ValidClock(p.QuietStart) || !router.ValidClock(p.QuietEnd)) {
 			httpx.Error(w, http.StatusBadRequest, "quiet hours must be HH:MM")
 			return
 		}
@@ -162,16 +162,17 @@ type Inbox interface {
 
 // listInbox returns a page of a user's in-app messages, newest first.
 func (s *Server) listInbox(w http.ResponseWriter, r *http.Request) {
-	limit := 20
+	limit := int32(20)
 	if v := r.URL.Query().Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
+		n64, err := strconv.ParseInt(v, 10, 32)
+		n := int32(n64)
 		if err != nil || n < 1 || n > 100 {
 			httpx.Error(w, http.StatusBadRequest, "limit must be 1..100")
 			return
 		}
 		limit = n
 	}
-	items, next, err := s.inbox.List(r.Context(), chi.URLParam(r, "id"), int32(limit), r.URL.Query().Get("cursor"))
+	items, next, err := s.inbox.List(r.Context(), chi.URLParam(r, "id"), limit, r.URL.Query().Get("cursor"))
 	if err != nil {
 		httpx.Error(w, http.StatusBadRequest, "could not read inbox")
 		return

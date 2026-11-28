@@ -16,7 +16,7 @@ Define events in `proto/notification/v1/events.proto`, generate Go types with `b
 ## What we give up
 - Messages are unreadable in Kafka UIs without decoding.
 - No schema registry enforces compatibility at publish time. `buf breaking` in CI would cover this and is not set up yet.
-- Provider webhooks and the public API stay JSON, because those contracts belong to other parties.
+- Provider webhooks and the public REST API stay JSON, because those contracts belong to other parties. A gRPC twin of the ingestion API now exists, see [017](017-rest-and-grpc.md).
 
 ## Evidence
 Reasoned plus working code: all stages exchange these messages in every end-to-end run. No size or CPU comparison with JSON was measured.

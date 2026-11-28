@@ -28,11 +28,10 @@ func (f fakeSource) Get(_ context.Context, key string, offset int64) (io.ReadClo
 }
 
 type fakeEmitter struct {
-	mu      sync.Mutex
-	keys    map[string]int
-	notifs  map[string]*domain.Notification
-	onEmit  func(total int)
-	failFor map[string]error
+	mu     sync.Mutex
+	keys   map[string]int
+	notifs map[string]*domain.Notification
+	onEmit func(total int)
 }
 
 func newEmitter() *fakeEmitter {

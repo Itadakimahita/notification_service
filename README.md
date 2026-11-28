@@ -499,7 +499,7 @@ make test      # unit and integration tests (integration tests skip without the 
 
 | Service                             | Ports (service / metrics)            |
 | ----------------------------------- | ------------------------------------ |
-| api                                 | 8081 / 9101                          |
+| api (REST / gRPC)                   | 8081, 50051 / 9101                   |
 | relay, router, scheduler            | - / 9102, 9103, 9106                 |
 | status (webhooks)                   | 8082 / 9107                          |
 | inapp (WebSocket)                   | 8083 / 9108                          |
@@ -508,7 +508,7 @@ make test      # unit and integration tests (integration tests skip without the 
 
 Tools: Grafana :3000, Prometheus :9090, Jaeger :16686, Mailpit :8025, Kafka UI :8090, DynamoDB admin :8001. Host ports 6380 (Redis) and 9300 (S3) are shifted from the defaults to avoid clashing with other local software.
 
-Scripted demo: `./scripts/demo.sh help` (see [docs/defense.md](docs/defense.md)). Other commands: `make loadtest`, `make chaos`, `make images`, `make k8s-test`, `python3 scripts/gen_dashboard.py`, `python3 scripts/check_dashboard.py`.
+Scripted demo: `./scripts/demo.sh help` (see [docs/defense.md](docs/defense.md)). Other commands: `make loadtest`, `make chaos`, `./scripts/protobench.sh` (REST vs gRPC benchmark), `make images`, `make k8s-test`, `python3 scripts/gen_dashboard.py`, `python3 scripts/check_dashboard.py`.
 
 ## API
 
@@ -527,6 +527,30 @@ All routes need `Authorization: ApiKey <key>`.
 | `POST /v1/campaigns`, `GET/POST /v1/campaigns/{id}[/start,pause,resume,cancel]` | Bulk campaigns, audience CSV uploaded to a presigned URL       |
 | `POST /v1/webhooks/{provider}` (status service, `X-Webhook-Key`)                | Provider delivery callbacks                                    |
 | `GET /v1/ws?user_id=` (inapp service)                                           | Live in-app messages                                           |
+
+The ingestion calls are also served over gRPC on `:50051` as `notification.api.v1.NotificationService` (`CreateNotification`, `BatchCreateNotifications`, `GetNotification`), with the API key in the `authorization` metadata. Contract: [proto/notification/api/v1/notification_service.proto](proto/notification/api/v1/notification_service.proto). REST and gRPC were benchmarked against each other: gRPC is faster and smaller under saturation, and REST is cheaper per request at normal load. See [docs/benchmarks.md](docs/benchmarks.md#rest-vs-grpc-on-the-accept-api) and [ADR 017](docs/decisions/017-rest-and-grpc.md).
+
+![Grafana: REST vs gRPC](images/README/grafana-rest-vs-grpc.png)
+
+*Grafana, REST phase (green) then gRPC phase (red) against one bench server. The request-rate panel shows the closed-loop create burst: REST peaks at about 119K req/s, gRPC at about 150K. This capture predates two dashboard fixes: the handler latency panels look flat because sub-millisecond handler time falls inside the lowest histogram bucket (the client-side latency and wire-bytes panels added since are the fair comparison), and the CPU-per-1k panel was missing the REST phase because of a query bug, now fixed. Re-run `./scripts/protobench.sh grafana` to see the current row.*
+
+### Code layout
+
+```
+cmd/<service>/              one binary per service (api serves REST and gRPC)
+proto/notification/
+  api/v1/                   public gRPC API contract
+  v1/                       Kafka event contracts
+gen/go/                     buf-generated code, do not edit (make proto: buf 1.47.2, protoc-gen-go 1.36.5, protoc-gen-go-grpc 1.5.1)
+internal/
+  domain/                   core types and enums
+  ingest/                   accept, batch and get rules shared by both transports
+  auth/                     API keys to producers, per-producer quota
+  transport/rest/           chi handlers, JSON DTOs
+  transport/grpcapi/        gRPC handlers and interceptors
+  store/, relay/, router/, worker/, status/, ...   pipeline stages and adapters
+deploy/                     compose, Prometheus, Grafana, Kubernetes
+```
 
 ## Not done, and what I would improve
 

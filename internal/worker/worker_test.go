@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pb "notification-service/gen/go/notification/v1"
 	"notification-service/internal/channels"
 	"notification-service/internal/domain"
-	pb "notification-service/internal/events/notification/v1"
 	"notification-service/internal/kafkax"
 )
 
@@ -105,13 +105,15 @@ func TestDeliveredImmediatelyForInbox(t *testing.T) {
 
 func TestTransientFailureWalksRetryTiersThenDeadLetters(t *testing.T) {
 	w, dd, _ := newWorker(&fakeSender{err: errors.New("503")})
-	for attempt, want := range kafkax.RetryTiers {
-		r, err := w.Process(context.Background(), msg(int32(attempt)))
+	attempt := int32(0)
+	for _, want := range kafkax.RetryTiers {
+		r, err := w.Process(context.Background(), msg(attempt))
 		require.NoError(t, err)
 		require.NotNil(t, r.Retry, "attempt %d", attempt)
 		require.Equal(t, want, r.Retry.Delay)
 		require.EqualValues(t, attempt+1, r.Retry.Msg.Attempt)
 		require.Empty(t, dd.m, "claim must be released so the retry can send")
+		attempt++
 	}
 	r, err := w.Process(context.Background(), msg(4))
 	require.NoError(t, err)

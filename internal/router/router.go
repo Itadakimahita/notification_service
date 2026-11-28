@@ -8,8 +8,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	pb "notification-service/gen/go/notification/v1"
 	"notification-service/internal/domain"
-	pb "notification-service/internal/events/notification/v1"
 	"notification-service/internal/templates"
 )
 

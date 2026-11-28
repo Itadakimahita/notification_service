@@ -31,7 +31,7 @@ func testRedis(t *testing.T) *redis.Client {
 		t.Skip("REDIS_ADDR not set")
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	t.Cleanup(func() { rdb.Close() })
+	t.Cleanup(func() { _ = rdb.Close() })
 	return rdb
 }
 

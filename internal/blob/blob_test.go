@@ -32,22 +32,22 @@ func TestPresignedUploadThenRangedRead(t *testing.T) {
 
 	url, err := s.PresignPut(ctx, "campaigns/c1/audience.csv", time.Hour)
 	require.NoError(t, err)
-	req, _ := http.NewRequest(http.MethodPut, url, strings.NewReader("user_id\nu1\nu2\nu3\n"))
+	req, _ := http.NewRequestWithContext(context.Background(), http.MethodPut, url, strings.NewReader("user_id\nu1\nu2\nu3\n"))
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
-	resp.Body.Close()
+	_ = resp.Body.Close()
 	require.Equal(t, 200, resp.StatusCode)
 
 	full, err := s.Get(ctx, "campaigns/c1/audience.csv", 0)
 	require.NoError(t, err)
 	b, _ := io.ReadAll(full)
-	full.Close()
+	_ = full.Close()
 	require.Equal(t, "user_id\nu1\nu2\nu3\n", string(b))
 
 	part, err := s.Get(ctx, "campaigns/c1/audience.csv", 11)
 	require.NoError(t, err)
 	b, _ = io.ReadAll(part)
-	part.Close()
+	_ = part.Close()
 	require.Equal(t, "u2\nu3\n", string(b), "offset must resume mid-file")
 }
 

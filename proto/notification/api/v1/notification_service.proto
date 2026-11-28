@@ -1,0 +1,71 @@
+syntax = "proto3";
+
+package notification.api.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "notification-service/gen/go/notification/api/v1;apiv1";
+
+// NotificationService is the gRPC twin of the public REST ingestion API.
+service NotificationService {
+  rpc CreateNotification(CreateNotificationRequest) returns (CreateNotificationResponse);
+  rpc BatchCreateNotifications(BatchCreateNotificationsRequest) returns (BatchCreateNotificationsResponse);
+  rpc GetNotification(GetNotificationRequest) returns (GetNotificationResponse);
+}
+
+message CreateNotificationRequest {
+  string user_id = 1;
+  string template_id = 2;
+  string category = 3;
+  string priority = 4;
+  repeated string channels = 5;
+  map<string, string> data = 6;
+  google.protobuf.Timestamp send_at = 7;
+  google.protobuf.Timestamp expires_at = 8;
+  string idempotency_key = 9;
+}
+
+message CreateNotificationResponse {
+  string notification_id = 1;
+  bool duplicate = 2;
+}
+
+message BatchCreateNotificationsRequest {
+  repeated CreateNotificationRequest items = 1;
+}
+
+message BatchItemResult {
+  int32 index = 1;
+  string notification_id = 2;
+  bool duplicate = 3;
+  string error = 4;
+}
+
+message BatchCreateNotificationsResponse {
+  repeated BatchItemResult results = 1;
+}
+
+message GetNotificationRequest {
+  string notification_id = 1;
+}
+
+message Notification {
+  string notification_id = 1;
+  string producer = 2;
+  string user_id = 3;
+  string template_id = 4;
+  string category = 5;
+  string priority = 6;
+  repeated string channels = 7;
+  map<string, string> data = 8;
+  int64 send_at = 9;
+  int64 expires_at = 10;
+  int64 created_at = 11;
+  string status = 12;
+  map<string, string> channel_status = 13;
+  map<string, string> channel_detail = 14;
+}
+
+message GetNotificationResponse {
+  Notification notification = 1;
+}

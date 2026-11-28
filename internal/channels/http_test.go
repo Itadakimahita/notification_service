@@ -2,13 +2,14 @@ package channels
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	pb "notification-service/internal/events/notification/v1"
+	pb "notification-service/gen/go/notification/v1"
 )
 
 func TestHTTPClassifiesProviderResponses(t *testing.T) {
@@ -43,7 +44,7 @@ func TestHTTPClassifiesProviderResponses(t *testing.T) {
 		}
 		require.Error(t, err, c.code)
 		require.Equal(t, c.permanent, IsPermanent(err), "status %d", c.code)
-		require.Equal(t, c.invalid, err == ErrInvalidToken, "status %d", c.code)
+		require.Equal(t, c.invalid, errors.Is(err, ErrInvalidToken), "status %d", c.code)
 	}
 }
 

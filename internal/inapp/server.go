@@ -38,11 +38,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	defer ws.CloseNow()
+	defer func() { _ = ws.CloseNow() }()
 
 	conn := &Conn{UserID: userID, Send: make(chan []byte, 64)}
 	if err := s.Hub.Register(r.Context(), conn); err != nil {
-		ws.Close(websocket.StatusInternalError, "subscribe failed")
+		_ = ws.Close(websocket.StatusInternalError, "subscribe failed")
 		return
 	}
 	defer s.Hub.Unregister(conn)
@@ -63,7 +63,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case <-ctx.Done():
-			ws.Close(websocket.StatusNormalClosure, "")
+			_ = ws.Close(websocket.StatusNormalClosure, "")
 			return
 		case msg := <-conn.Send:
 			wctx, wcancel := context.WithTimeout(ctx, 5*time.Second)

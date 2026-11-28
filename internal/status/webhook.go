@@ -11,8 +11,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
 
+	pb "notification-service/gen/go/notification/v1"
 	"notification-service/internal/domain"
-	pb "notification-service/internal/events/notification/v1"
 	"notification-service/internal/httpx"
 	"notification-service/internal/kafkax"
 )

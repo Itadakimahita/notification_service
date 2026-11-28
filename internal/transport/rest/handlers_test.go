@@ -1,4 +1,4 @@
-package api
+package rest
 
 import (
 	"context"
@@ -12,7 +12,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"notification-service/internal/auth"
 	"notification-service/internal/domain"
+	"notification-service/internal/ingest"
 	"notification-service/internal/store/dynamo"
 )
 
@@ -64,8 +66,8 @@ func do(t *testing.T, h http.Handler, method, path, key, idem, body string) *htt
 
 func newHandler() (http.Handler, *fakeStore) {
 	st := newFake()
-	auth := NewAuth(map[string]string{"k1": "p1", "k2": "p2"}, 1000, 1000)
-	return NewServer(Deps{Store: st, Auth: auth}).Router(), st
+	auth := auth.New(map[string]string{"k1": "p1", "k2": "p2"}, 1000, 1000)
+	return NewServer(Deps{Ingest: ingest.New(st), Auth: auth}).Router(), st
 }
 
 const validBody = `{"user_id":"u1","template_id":"otp","category":"transactional","data":{"code":"123"}}`
@@ -84,15 +86,6 @@ func TestCreateAndIdempotentReplay(t *testing.T) {
 	require.Equal(t, 202, second.Code)
 	require.Contains(t, second.Body.String(), `"duplicate":true`)
 	require.Len(t, st.byID, 1)
-}
-
-func TestDefaultPriorityByCategory(t *testing.T) {
-	n, err := createRequest{UserID: "u", TemplateID: "t", Category: domain.CategoryMarketing}.build("p", time.Now())
-	require.NoError(t, err)
-	require.Equal(t, domain.PriorityLow, n.Priority)
-	n, err = createRequest{UserID: "u", TemplateID: "t", Category: domain.CategoryTransactional}.build("p", time.Now())
-	require.NoError(t, err)
-	require.Equal(t, domain.PriorityHigh, n.Priority)
 }
 
 func TestValidation(t *testing.T) {
@@ -131,7 +124,7 @@ func TestBatchReportsPerItem(t *testing.T) {
 
 func TestRateLimit(t *testing.T) {
 	st := newFake()
-	h := NewServer(Deps{Store: st, Auth: NewAuth(map[string]string{"k": "p"}, 0.001, 1)}).Router()
+	h := NewServer(Deps{Ingest: ingest.New(st), Auth: auth.New(map[string]string{"k": "p"}, 0.001, 1)}).Router()
 	require.Equal(t, 202, do(t, h, "POST", "/v1/notifications", "k", "", validBody).Code)
 	require.Equal(t, 429, do(t, h, "POST", "/v1/notifications", "k", "", validBody).Code)
 }
@@ -171,7 +164,7 @@ func (fakeTemplates) Put(_ context.Context, t domain.Template) (domain.Template,
 
 func TestUserEndpoints(t *testing.T) {
 	users := &fakeUsers{profiles: map[string]domain.Profile{}, devices: map[string]string{}}
-	h := NewServer(Deps{Store: newFake(), Users: users, Templates: fakeTemplates{}, Auth: NewAuth(map[string]string{"k": "p"}, 1000, 1000)}).Router()
+	h := NewServer(Deps{Ingest: ingest.New(newFake()), Users: users, Templates: fakeTemplates{}, Auth: auth.New(map[string]string{"k": "p"}, 1000, 1000)}).Router()
 
 	require.Equal(t, 204, do(t, h, "PUT", "/v1/users/u1", "k", "", `{"locale":"kk","timezone":"Asia/Almaty","email":"a@b.c"}`).Code)
 	require.Equal(t, "kk", users.profiles["u1"].Locale)
@@ -190,7 +183,7 @@ func TestUserEndpoints(t *testing.T) {
 }
 
 func TestTemplateEndpointValidatesSyntax(t *testing.T) {
-	h := NewServer(Deps{Store: newFake(), Templates: fakeTemplates{}, Auth: NewAuth(map[string]string{"k": "p"}, 1000, 1000)}).Router()
+	h := NewServer(Deps{Ingest: ingest.New(newFake()), Templates: fakeTemplates{}, Auth: auth.New(map[string]string{"k": "p"}, 1000, 1000)}).Router()
 	require.Equal(t, 201, do(t, h, "POST", "/v1/templates", "k", "", `{"template_id":"otp","channel":"sms","body":"code {{.code}}"}`).Code)
 	require.Equal(t, 400, do(t, h, "POST", "/v1/templates", "k", "", `{"template_id":"otp","channel":"sms","body":"code {{.code"}`).Code)
 	require.Equal(t, 400, do(t, h, "POST", "/v1/templates", "k", "", `{"template_id":"otp","channel":"fax","body":"x"}`).Code)
@@ -215,7 +208,7 @@ func (f *fakeInbox) MarkRead(_ context.Context, _, id string) error {
 
 func TestInboxEndpoints(t *testing.T) {
 	inbox := &fakeInbox{read: map[string]bool{}}
-	h := NewServer(Deps{Store: newFake(), Inbox: inbox, Auth: NewAuth(map[string]string{"k": "p"}, 1000, 1000)}).Router()
+	h := NewServer(Deps{Ingest: ingest.New(newFake()), Inbox: inbox, Auth: auth.New(map[string]string{"k": "p"}, 1000, 1000)}).Router()
 
 	rec := do(t, h, "GET", "/v1/users/u1/inbox?limit=5", "k", "", "")
 	require.Equal(t, 200, rec.Code)
@@ -230,8 +223,7 @@ func TestInboxEndpoints(t *testing.T) {
 }
 
 type fakeCampaigns struct {
-	c       *dynamo.Campaign
-	allowed map[dynamo.CampaignStatus]bool
+	c *dynamo.Campaign
 }
 
 func (f *fakeCampaigns) Create(_ context.Context, c *dynamo.Campaign) error { f.c = c; return nil }
@@ -259,7 +251,7 @@ func (fakeBlob) PresignPut(_ context.Context, key string, _ time.Duration) (stri
 
 func TestCampaignLifecycleEndpoints(t *testing.T) {
 	fc := &fakeCampaigns{}
-	h := NewServer(Deps{Store: newFake(), Campaigns: fc, Blob: fakeBlob{}, Auth: NewAuth(map[string]string{"k": "p"}, 1000, 1000)}).Router()
+	h := NewServer(Deps{Ingest: ingest.New(newFake()), Campaigns: fc, Blob: fakeBlob{}, Auth: auth.New(map[string]string{"k": "p"}, 1000, 1000)}).Router()
 
 	require.Equal(t, 400, do(t, h, "POST", "/v1/campaigns", "k", "", `{"name":"","template_id":"t"}`).Code)
 	require.Equal(t, 400, do(t, h, "POST", "/v1/campaigns", "k", "", `{"name":"n","template_id":"t","rate_per_sec":999999}`).Code)

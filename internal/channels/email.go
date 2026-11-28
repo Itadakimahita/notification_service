@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	pb "notification-service/internal/events/notification/v1"
+	pb "notification-service/gen/go/notification/v1"
 )
 
 type Email struct {
@@ -34,10 +34,10 @@ func (e *Email) Send(ctx context.Context, msg *pb.DispatchMessage) (Result, erro
 	_ = conn.SetDeadline(time.Now().Add(e.Timeout))
 	c, err := smtp.NewClient(conn, host)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return Result{}, err
 	}
-	defer c.Close()
+	defer func() { _ = c.Close() }()
 
 	if err := c.Mail(e.From); err != nil {
 		return Result{}, classifySMTP(err)

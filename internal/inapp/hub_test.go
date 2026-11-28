@@ -24,7 +24,7 @@ func TestGatewayPushesOnlyToTheTargetUser(t *testing.T) {
 		t.Skip("REDIS_ADDR not set")
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 
 	hub := NewHub(rdb, slog.Default())
 	ctx, cancel := context.WithCancel(context.Background())
@@ -35,13 +35,16 @@ func TestGatewayPushesOnlyToTheTargetUser(t *testing.T) {
 	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/ws?user_id="
 
 	dial := func(user string) *websocket.Conn {
-		c, _, err := websocket.Dial(ctx, url+user, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"ApiKey k"}}})
+		c, resp, err := websocket.Dial(ctx, url+user, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"ApiKey k"}}})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 		require.NoError(t, err)
 		return c
 	}
 	alice, bob := dial("alice"), dial("bob")
-	defer alice.CloseNow()
-	defer bob.CloseNow()
+	defer func() { _ = alice.CloseNow() }()
+	defer func() { _ = bob.CloseNow() }()
 	time.Sleep(300 * time.Millisecond)
 
 	payload, _ := json.Marshal(map[string]any{"user_id": "alice", "title": "hi"})
@@ -65,18 +68,18 @@ func TestGatewayRejectsBadKeyAndMissingUser(t *testing.T) {
 		t.Skip("REDIS_ADDR not set")
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	srv := httptest.NewServer((&Server{Hub: NewHub(rdb, slog.Default()), Keys: map[string]bool{"k": true}}).Handler())
 	defer srv.Close()
 
 	do := func(path, key string) int {
-		req, _ := http.NewRequest("GET", srv.URL+path, nil)
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+path, nil)
 		if key != "" {
 			req.Header.Set("Authorization", "ApiKey "+key)
 		}
 		resp, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		return resp.StatusCode
 	}
 	require.Equal(t, 401, do("/v1/ws?user_id=a", ""))

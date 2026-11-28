@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	pb "notification-service/internal/events/notification/v1"
+	pb "notification-service/gen/go/notification/v1"
 )
 
 type HTTP struct {
@@ -60,7 +60,7 @@ func (h *HTTP) Send(ctx context.Context, msg *pb.DispatchMessage) (Result, error
 	if err != nil {
 		return Result{}, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	switch {
 	case resp.StatusCode/100 == 2:

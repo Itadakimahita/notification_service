@@ -18,7 +18,7 @@ func TestLimiterEnforcesRateAcrossInstances(t *testing.T) {
 		t.Skip("REDIS_ADDR not set")
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	key := fmt.Sprintf("rl:test:%d", time.Now().UnixNano())
 	a, b := New(rdb, key, 200, 20, 5), New(rdb, key, 200, 20, 5)
 
@@ -47,7 +47,7 @@ func TestLimiterHonorsContext(t *testing.T) {
 		t.Skip("REDIS_ADDR not set")
 	}
 	rdb := redis.NewClient(&redis.Options{Addr: addr})
-	defer rdb.Close()
+	defer func() { _ = rdb.Close() }()
 	l := New(rdb, fmt.Sprintf("rl:test:%d", time.Now().UnixNano()), 1, 1, 1)
 	require.NoError(t, l.Wait(context.Background()))
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)

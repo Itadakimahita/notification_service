@@ -40,7 +40,7 @@ func main() {
 
 	app.Run(c.Base, nil, func(rt app.Runtime) error {
 		rdb := redis.NewClient(&redis.Options{Addr: c.Redis.Addr})
-		defer rdb.Close()
+		defer func() { _ = rdb.Close() }()
 		hub := inapp.NewHub(rdb, rt.Log)
 		go hub.Run(rt.Ctx)
 

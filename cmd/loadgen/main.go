@@ -37,7 +37,7 @@ func (c *client) do(ctx context.Context, method, path string, body any) (int, []
 	if err != nil {
 		return 0, nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	out, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, out, nil
 }
@@ -162,8 +162,14 @@ func main() {
 }
 
 func seed(ctx context.Context, c *client, users int, chs []string) {
+	var failed atomic.Int64
+	call := func(method, path string, body any) {
+		if code, _, err := c.do(ctx, method, path, body); err != nil || code >= 300 {
+			failed.Add(1)
+		}
+	}
 	for _, ch := range chs {
-		c.do(ctx, http.MethodPost, "/v1/templates", map[string]string{"template_id": "loadtest", "channel": ch, "subject": "Load {{.n}}", "body": "Load test message {{.n}}"})
+		call(http.MethodPost, "/v1/templates", map[string]string{"template_id": "loadtest", "channel": ch, "subject": "Load {{.n}}", "body": "Load test message {{.n}}"})
 	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 64)
@@ -174,11 +180,14 @@ func seed(ctx context.Context, c *client, users int, chs []string) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			id := fmt.Sprintf("lt-%04d", i)
-			c.do(ctx, http.MethodPut, "/v1/users/"+id, map[string]string{"locale": "en", "timezone": "UTC", "email": id + "@example.com"})
-			c.do(ctx, http.MethodPost, "/v1/users/"+id+"/devices", map[string]string{"token": "lt-tok-" + id, "platform": "ios"})
+			call(http.MethodPut, "/v1/users/"+id, map[string]string{"locale": "en", "timezone": "UTC", "email": id + "@example.com"})
+			call(http.MethodPost, "/v1/users/"+id+"/devices", map[string]string{"token": "lt-tok-" + id, "platform": "ios"})
 		}()
 	}
 	wg.Wait()
+	if n := failed.Load(); n > 0 {
+		fmt.Fprintf(os.Stderr, "seed: %d setup calls failed\n", n)
+	}
 }
 
 func terminal(ch, status string) bool {

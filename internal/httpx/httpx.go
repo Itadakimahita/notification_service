@@ -14,7 +14,7 @@ import (
 var requestDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
 	Name:    "http_request_duration_seconds",
 	Help:    "HTTP request latency by route and status.",
-	Buckets: []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5},
+	Buckets: []float64{.0005, .001, .0025, .005, .01, .025, .05, .1, .25, .5, 1, 2.5},
 }, []string{"method", "route", "status"})
 
 type statusWriter struct {

@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -38,7 +39,7 @@ func (d RedisDedupe) Claim(ctx context.Context, key string) (ClaimState, error) 
 		return Claimed, nil
 	}
 	v, err := d.RDB.Get(ctx, key).Result()
-	if err == redis.Nil {
+	if errors.Is(err, redis.Nil) {
 		return d.Claim(ctx, key)
 	}
 	if err != nil {

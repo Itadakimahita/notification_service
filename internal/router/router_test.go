@@ -8,8 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	pb "notification-service/gen/go/notification/v1"
 	"notification-service/internal/domain"
-	pb "notification-service/internal/events/notification/v1"
 	"notification-service/internal/store/dynamo"
 	"notification-service/internal/templates"
 )

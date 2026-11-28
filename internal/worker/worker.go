@@ -11,9 +11,9 @@ import (
 	"github.com/sony/gobreaker/v2"
 	"google.golang.org/protobuf/proto"
 
+	pb "notification-service/gen/go/notification/v1"
 	"notification-service/internal/channels"
 	"notification-service/internal/domain"
-	pb "notification-service/internal/events/notification/v1"
 	"notification-service/internal/kafkax"
 )
 
@@ -171,14 +171,14 @@ func (w *Worker) Process(ctx context.Context, msg *pb.DispatchMessage) (Result, 
 		if ctx.Err() != nil {
 			return res, ctx.Err()
 		}
-		next := int(msg.Attempt) + 1
-		if next >= w.MaxAttempts {
-			res.Dead = &Dead{Msg: retryCopy(msg, int32(next)), Reason: err.Error()}
+		next := msg.Attempt + 1
+		if int(next) >= w.MaxAttempts {
+			res.Dead = &Dead{Msg: retryCopy(msg, next), Reason: err.Error()}
 			status(domain.StatusFailed, "retries exhausted: "+err.Error(), result.Provider)
 			outcome("dead")
 			break
 		}
-		res.Retry = &Retry{Msg: retryCopy(msg, int32(next)), Delay: kafkax.RetryTiers[min(next-1, len(kafkax.RetryTiers)-1)]}
+		res.Retry = &Retry{Msg: retryCopy(msg, next), Delay: kafkax.RetryTiers[min(int(next)-1, len(kafkax.RetryTiers)-1)]}
 		outcome("retry")
 	}
 	return res, nil

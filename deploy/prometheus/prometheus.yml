@@ -31,3 +31,7 @@ scrape_configs:
     static_configs: [{ targets: ["host.docker.internal:9109"] }]
   - job_name: lagexporter
     static_configs: [{ targets: ["host.docker.internal:9110"] }]
+  - job_name: protobench
+    static_configs: [{ targets: ["host.docker.internal:9111"] }]
+  - job_name: protobench-client
+    static_configs: [{ targets: ["host.docker.internal:9112", "host.docker.internal:9113", "host.docker.internal:9114"] }]

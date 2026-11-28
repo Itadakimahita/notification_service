@@ -22,12 +22,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	c, _, err := websocket.Dial(ctx, *url+"/v1/ws?user_id="+*user, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"ApiKey " + *key}}})
+	c, resp, err := websocket.Dial(ctx, *url+"/v1/ws?user_id="+*user, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"ApiKey " + *key}}})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "connect failed:", err)
 		os.Exit(1)
 	}
-	defer c.CloseNow()
+	defer func() { _ = c.CloseNow() }()
 	fmt.Printf("connected as %s, waiting for messages (Ctrl+C to stop)\n", *user)
 	for {
 		_, msg, err := c.Read(ctx)

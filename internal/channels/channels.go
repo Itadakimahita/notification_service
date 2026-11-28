@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	pb "notification-service/internal/events/notification/v1"
+	pb "notification-service/gen/go/notification/v1"
 )
 
 var ErrInvalidToken = errors.New("invalid or unregistered token")

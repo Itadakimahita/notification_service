@@ -45,7 +45,7 @@ func main() {
 		db := dynamo.NewClient(awsCfg, c.Dynamo)
 		tables := dynamo.NewTables(c.TablePrefix)
 		rdb := redis.NewClient(&redis.Options{Addr: c.Redis.Addr})
-		defer rdb.Close()
+		defer func() { _ = rdb.Close() }()
 
 		kc, err := kafkax.NewClient(c.Brokers,
 			kgo.ConsumerGroup("router"),

@@ -41,8 +41,10 @@ def targets(exprs):
     return [{"refId": chr(65 + i), "expr": e, "legendFormat": l, "datasource": DS} for i, (e, l) in enumerate(exprs)]
 
 
-def ts(title, exprs, unit="short", w=12, h=8, desc="", line=None, stack=False):
+def ts(title, exprs, unit="short", w=12, h=8, desc="", line=None, stack=False, ymax=None):
     defaults = {"unit": unit, "custom": {"lineWidth": 1, "fillOpacity": 10, "showPoints": "never"}}
+    if ymax is not None:
+        defaults["min"], defaults["max"] = 0, ymax
     if stack:
         defaults["custom"]["stacking"] = {"mode": "normal"}
         defaults["custom"]["fillOpacity"] = 40
@@ -78,6 +80,8 @@ def pct(metric, sel="", by="", legend=""):
 
 
 HTTP = "http_request_duration_seconds"
+GRPC = "grpc_request_duration_seconds"
+APIJOB = 'job=~"api|protobench"'
 ENQUEUE = 'job="api",route="/v1/notifications",method="POST"'
 
 # ---------------------------------------------------------------- overview
@@ -106,6 +110,33 @@ ts("p95 latency by route", [(q(0.95, HTTP, 'job="api"', "route"), "{{route}}")],
 ts("p99 latency by route", [(q(0.99, HTTP, 'job="api"', "route"), "{{route}}")], "s")
 ts("Errors by status code (4xx and 5xx)", [(f'sum by (status) (rate({HTTP}_count{{job="api",status=~"[45].."}}[{RI}]))', "{{status}}")], "reqps")
 ts("In-app inbox API latency p50 / p95 / p99", pct(HTTP, 'job="api",route=~"/v1/users/{id}/inbox.*"'), "s")
+
+# ---------------------------------------------------------------- protocols
+CLI = "protobench_client_request_duration_seconds"
+row("API protocols: REST vs gRPC")
+ts("Request rate by protocol and call", [
+    (f'sum by (route) (rate({HTTP}_count{{{APIJOB},route=~"/v1/notifications.*"}}[{RI}]))', "REST {{route}}"),
+    (f"sum by (method) (rate({GRPC}_count{{{APIJOB}}}[{RI}]))", "gRPC {{method}}")], "reqps",
+   desc="Same ingestion service behind both transports. job=protobench is the protocol benchmark server (cmd/protobench).")
+ts("Server CPU per 1k API requests", [
+    (f'sum by (job) (rate(process_cpu_seconds_total{{{APIJOB}}}[{RI}])) * 1000 / sum by (job) (rate({{__name__=~"{HTTP}_count|{GRPC}_count",{APIJOB}}}[{RI}]))', "{{job}}")], "s",
+   desc="CPU seconds the API process spends per 1000 requests. The benchmark runs one protocol at a time, so compare the plateaus.")
+ts("Client-observed p50 by protocol (benchmark)", [(q(0.50, CLI, "", "proto, op"), "{{proto}} {{op}}")], "s",
+   desc="Measured by the benchmark client: encode, network, server and decode. Open-loop phases measure from the intended send time.")
+ts("Client-observed p99 by protocol (benchmark)", [(q(0.99, CLI, "", "proto, op"), "{{proto}} {{op}}")], "s")
+ts("Wire bytes per call (benchmark)", [
+    (f"sum by (proto, op) (rate(protobench_client_wire_bytes_total[{RI}])) / sum by (proto, op) (rate(protobench_client_requests_total[{RI}]))", "{{proto}} {{op}}")], "bytes",
+   desc="Bytes read plus written on the client sockets per call, including HTTP headers and framing.")
+ts("Error ratio by protocol", [
+    (f'sum(rate({HTTP}_count{{{APIJOB},route=~"/v1/notifications.*",status!~"2.."}}[{RI}])) / sum(rate({HTTP}_count{{{APIJOB},route=~"/v1/notifications.*"}}[{RI}])) or vector(0)', "REST non-2xx"),
+    (f'sum(rate({GRPC}_count{{{APIJOB},code!="OK"}}[{RI}])) / sum(rate({GRPC}_count{{{APIJOB}}}[{RI}])) or vector(0)', "gRPC non-OK")], "percentunit", ymax=1)
+SRVDESC = "Server-side handler time. REST includes JSON decode and encode, gRPC excludes protobuf decode, so use the client panels to compare protocols."
+ts("Create handler latency REST vs gRPC", pct(HTTP, f'{APIJOB},route="/v1/notifications",method="POST"', legend="REST") +
+   pct(GRPC, f'{APIJOB},method="CreateNotification"', legend="gRPC"), "s", desc=SRVDESC)
+ts("Batch handler latency REST vs gRPC", pct(HTTP, f'{APIJOB},route="/v1/notifications/batch"', legend="REST") +
+   pct(GRPC, f'{APIJOB},method="BatchCreateNotifications"', legend="gRPC"), "s", desc=SRVDESC)
+ts("Get handler latency REST vs gRPC", pct(HTTP, f'{APIJOB},route="/v1/notifications/{{id}}"', legend="REST") +
+   pct(GRPC, f'{APIJOB},method="GetNotification"', legend="gRPC"), "s", desc=SRVDESC)
 
 # ---------------------------------------------------------------- relay & scheduler
 row("Outbox relay and scheduler")

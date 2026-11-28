@@ -12,7 +12,7 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
 
-	pb "notification-service/internal/events/notification/v1"
+	pb "notification-service/gen/go/notification/v1"
 )
 
 func ev(nid, ch, st string) *pb.StatusEvent {
