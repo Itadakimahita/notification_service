@@ -57,7 +57,7 @@ groups:
           summary: "No scheduler instance holds a schedule shard, so delayed notifications will not fire"
 
       - alert: ServiceDown
-        expr: up{job!~"protobench.*"} == 0
+        expr: up{job!~"protobench.*|dbbench|pg-primary|pg-replica|scylla"} == 0
         for: 2m
         labels: { severity: page }
         annotations:

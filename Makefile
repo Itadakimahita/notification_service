@@ -6,7 +6,7 @@ export S3_ENDPOINT ?= http://localhost:9300
 export REDIS_ADDR ?= localhost:6380
 export OTEL_EXPORTER_OTLP_ENDPOINT ?= localhost:4317
 
-.PHONY: run stop up down logs migrate build test test-unit lint proto tidy images k8s-test loadtest chaos protobench
+.PHONY: run stop up down logs migrate build test test-unit lint proto tidy images k8s-test loadtest chaos protobench sis3
 
 up:
 	$(COMPOSE) up -d --wait
@@ -61,3 +61,6 @@ stop:
 
 protobench:
 	./scripts/protobench.sh
+
+sis3:
+	SEED=1 ./scripts/sis3.sh scylla && ./scripts/sis3.sh postgres && ./scripts/sis3.sh grpc

@@ -1,0 +1,513 @@
+=== Get notification by id
+SELECT n.id, n.producer, n.user_id, n.template_id, n.category, n.priority, n.channels, n.data, n.created_at, n.status,
+       coalesce((SELECT jsonb_object_agg(c.channel, jsonb_build_object('status', c.status, 'rank', c.rank, 'detail', c.detail))
+                 FROM notification_channels c WHERE c.notification_id = n.id AND c.created_at = $2), '{}')
+FROM notifications n WHERE n.id = $1 AND n.created_at = $2
+
+Index Scan using notifications_p_20261126_pkey on notifications_p_20261126 n  (cost=0.42..5.31 rows=1 width=296) (actual time=0.020..0.020 rows=1 loops=1)
+  Index Cond: ((id = '01a218ea-a2c0-700e-bf5f-e3391c4bc394'::uuid) AND (created_at = '2026-11-26 17:32:40+00'::timestamp with time zone))
+  Buffers: shared hit=8
+  SubPlan 1
+    ->  Aggregate  (cost=2.67..2.68 rows=1 width=32) (actual time=0.013..0.014 rows=1 loops=1)
+          Buffers: shared hit=4
+          ->  Index Scan using notification_channels_p_20261126_pkey on notification_channels_p_20261126 c  (cost=0.42..2.66 rows=1 width=15) (actual time=0.004..0.005 rows=3 loops=1)
+                Index Cond: ((notification_id = n.id) AND (created_at = '2026-11-26 17:32:40+00'::timestamp with time zone))
+                Buffers: shared hit=4
+Planning:
+  Buffers: shared hit=1
+Planning Time: 0.070 ms
+Execution Time: 0.040 ms
+
+=== Get by id BEFORE the fix (subquery pruned at run time via n.created_at)
+SELECT n.id, n.producer, n.user_id, n.template_id, n.category, n.priority, n.channels, n.data, n.created_at, n.status,
+       coalesce((SELECT jsonb_object_agg(c.channel, jsonb_build_object('status', c.status, 'rank', c.rank, 'detail', c.detail))
+                 FROM notification_channels c WHERE c.notification_id = n.id AND c.created_at = n.created_at), '{}')
+FROM notifications n WHERE n.id = $1 AND n.created_at = $2
+
+Index Scan using notifications_p_20261126_pkey on notifications_p_20261126 n  (cost=0.42..85.48 rows=1 width=296) (actual time=0.086..0.087 rows=1 loops=1)
+  Index Cond: ((id = '01a218ea-a2c0-700e-bf5f-e3391c4bc394'::uuid) AND (created_at = '2026-11-26 17:32:40+00'::timestamp with time zone))
+  Buffers: shared hit=8
+  SubPlan 1
+    ->  Aggregate  (cost=82.84..82.85 rows=1 width=32) (actual time=0.050..0.051 rows=1 loops=1)
+          Buffers: shared hit=4
+          ->  Append  (cost=0.42..82.64 rows=38 width=32) (actual time=0.025..0.028 rows=3 loops=1)
+                Buffers: shared hit=4
+                ->  Index Scan using notification_channels_p_20261029_pkey on notification_channels_p_20261029 c_1  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261030_pkey on notification_channels_p_20261030 c_2  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261031_pkey on notification_channels_p_20261031 c_3  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261101_pkey on notification_channels_p_20261101 c_4  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261102_pkey on notification_channels_p_20261102 c_5  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261103_pkey on notification_channels_p_20261103 c_6  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261104_pkey on notification_channels_p_20261104 c_7  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261105_pkey on notification_channels_p_20261105 c_8  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261106_pkey on notification_channels_p_20261106 c_9  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261107_pkey on notification_channels_p_20261107 c_10  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261108_pkey on notification_channels_p_20261108 c_11  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261109_pkey on notification_channels_p_20261109 c_12  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261110_pkey on notification_channels_p_20261110 c_13  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261111_pkey on notification_channels_p_20261111 c_14  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261112_pkey on notification_channels_p_20261112 c_15  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261113_pkey on notification_channels_p_20261113 c_16  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261114_pkey on notification_channels_p_20261114 c_17  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261115_pkey on notification_channels_p_20261115 c_18  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261116_pkey on notification_channels_p_20261116 c_19  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261117_pkey on notification_channels_p_20261117 c_20  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261118_pkey on notification_channels_p_20261118 c_21  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261119_pkey on notification_channels_p_20261119 c_22  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261120_pkey on notification_channels_p_20261120 c_23  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261121_pkey on notification_channels_p_20261121 c_24  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261122_pkey on notification_channels_p_20261122 c_25  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261123_pkey on notification_channels_p_20261123 c_26  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261124_pkey on notification_channels_p_20261124 c_27  (cost=0.42..2.66 rows=1 width=17) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261125_pkey on notification_channels_p_20261125 c_28  (cost=0.42..2.66 rows=1 width=15) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261126_pkey on notification_channels_p_20261126 c_29  (cost=0.42..2.66 rows=1 width=15) (actual time=0.023..0.024 rows=3 loops=1)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                      Buffers: shared hit=4
+                ->  Index Scan using notification_channels_p_20261127_pkey on notification_channels_p_20261127 c_30  (cost=0.42..2.66 rows=1 width=15) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Index Scan using notification_channels_p_20261128_pkey on notification_channels_p_20261128 c_31  (cost=0.41..2.66 rows=1 width=15) (never executed)
+                      Index Cond: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261129 c_32  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261130 c_33  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261201 c_34  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261202 c_35  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261203 c_36  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261204 c_37  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+                ->  Seq Scan on notification_channels_p_20261205 c_38  (cost=0.00..0.00 rows=1 width=98) (never executed)
+                      Filter: ((notification_id = n.id) AND (created_at = n.created_at))
+Planning:
+  Buffers: shared hit=8
+Planning Time: 0.685 ms
+Execution Time: 0.532 ms
+
+=== Inbox page, heaviest user (user-000000)
+SELECT id, notification_id, title, body, read, created_at FROM inbox
+WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2
+
+Limit  (cost=13.68..18.32 rows=20 width=153) (actual time=0.361..0.383 rows=20 loops=1)
+  Buffers: shared hit=20
+  ->  Append  (cost=13.68..60855.14 rows=262344 width=153) (actual time=0.358..0.378 rows=20 loops=1)
+        Buffers: shared hit=20
+        ->  Index Scan using inbox_p_20261205_user_id_created_at_id_idx on inbox_p_20261205 inbox_38  (cost=0.12..2.34 rows=1 width=97) (actual time=0.037..0.038 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261204_user_id_created_at_id_idx on inbox_p_20261204 inbox_37  (cost=0.12..2.34 rows=1 width=97) (actual time=0.022..0.022 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261203_user_id_created_at_id_idx on inbox_p_20261203 inbox_36  (cost=0.12..2.34 rows=1 width=97) (actual time=0.019..0.019 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261202_user_id_created_at_id_idx on inbox_p_20261202 inbox_35  (cost=0.12..2.34 rows=1 width=97) (actual time=0.025..0.025 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261201_user_id_created_at_id_idx on inbox_p_20261201 inbox_34  (cost=0.12..2.34 rows=1 width=97) (actual time=0.031..0.032 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261130_user_id_created_at_id_idx on inbox_p_20261130 inbox_33  (cost=0.12..2.34 rows=1 width=97) (actual time=0.029..0.029 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261129_user_id_created_at_id_idx on inbox_p_20261129 inbox_32  (cost=0.12..2.34 rows=1 width=97) (actual time=0.074..0.074 rows=0 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=2
+        ->  Index Scan using inbox_p_20261128_user_id_created_at_id_idx on inbox_p_20261128 inbox_31  (cost=0.29..459.73 rows=2065 width=153) (actual time=0.118..0.131 rows=20 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Buffers: shared hit=6
+        ->  Index Scan using inbox_p_20261127_user_id_created_at_id_idx on inbox_p_20261127 inbox_30  (cost=0.42..1984.24 rows=8738 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261126_user_id_created_at_id_idx on inbox_p_20261126 inbox_29  (cost=0.42..1983.36 rows=8687 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261125_user_id_created_at_id_idx on inbox_p_20261125 inbox_28  (cost=0.42..1983.48 rows=8707 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261124_user_id_created_at_id_idx on inbox_p_20261124 inbox_27  (cost=0.42..1980.26 rows=8567 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261123_user_id_created_at_id_idx on inbox_p_20261123 inbox_26  (cost=0.42..1983.47 rows=8718 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261122_user_id_created_at_id_idx on inbox_p_20261122 inbox_25  (cost=0.42..1978.47 rows=8549 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261121_user_id_created_at_id_idx on inbox_p_20261121 inbox_24  (cost=0.42..1986.57 rows=8860 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261120_user_id_created_at_id_idx on inbox_p_20261120 inbox_23  (cost=0.42..1987.63 rows=8864 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261119_user_id_created_at_id_idx on inbox_p_20261119 inbox_22  (cost=0.42..1984.25 rows=8742 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261118_user_id_created_at_id_idx on inbox_p_20261118 inbox_21  (cost=0.42..1983.26 rows=8735 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261117_user_id_created_at_id_idx on inbox_p_20261117 inbox_20  (cost=0.42..1983.50 rows=8764 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261116_user_id_created_at_id_idx on inbox_p_20261116 inbox_19  (cost=0.42..1982.08 rows=8678 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261115_user_id_created_at_id_idx on inbox_p_20261115 inbox_18  (cost=0.42..1986.21 rows=8833 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261114_user_id_created_at_id_idx on inbox_p_20261114 inbox_17  (cost=0.42..1984.81 rows=8771 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261113_user_id_created_at_id_idx on inbox_p_20261113 inbox_16  (cost=0.42..1988.33 rows=8847 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261112_user_id_created_at_id_idx on inbox_p_20261112 inbox_15  (cost=0.42..1984.45 rows=8749 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261111_user_id_created_at_id_idx on inbox_p_20261111 inbox_14  (cost=0.42..1987.54 rows=8853 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261110_user_id_created_at_id_idx on inbox_p_20261110 inbox_13  (cost=0.42..1985.97 rows=8838 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261109_user_id_created_at_id_idx on inbox_p_20261109 inbox_12  (cost=0.42..1985.41 rows=8802 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261108_user_id_created_at_id_idx on inbox_p_20261108 inbox_11  (cost=0.42..1982.32 rows=8702 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261107_user_id_created_at_id_idx on inbox_p_20261107 inbox_10  (cost=0.42..1985.65 rows=8816 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261106_user_id_created_at_id_idx on inbox_p_20261106 inbox_9  (cost=0.42..1991.48 rows=9009 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261105_user_id_created_at_id_idx on inbox_p_20261105 inbox_8  (cost=0.42..1977.18 rows=8460 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261104_user_id_created_at_id_idx on inbox_p_20261104 inbox_7  (cost=0.42..1983.20 rows=8747 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261103_user_id_created_at_id_idx on inbox_p_20261103 inbox_6  (cost=0.42..1983.43 rows=8689 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261102_user_id_created_at_id_idx on inbox_p_20261102 inbox_5  (cost=0.42..1981.78 rows=8589 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261101_user_id_created_at_id_idx on inbox_p_20261101 inbox_4  (cost=0.42..1990.25 rows=8964 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261031_user_id_created_at_id_idx on inbox_p_20261031 inbox_3  (cost=0.42..1984.28 rows=8729 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261030_user_id_created_at_id_idx on inbox_p_20261030 inbox_2  (cost=0.42..1981.89 rows=8647 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+        ->  Index Scan using inbox_p_20261029_user_id_created_at_id_idx on inbox_p_20261029 inbox_1  (cost=0.41..1522.56 rows=6618 width=153) (never executed)
+              Index Cond: (user_id = 'user-000000'::text)
+Planning:
+  Buffers: shared hit=21
+Planning Time: 2.659 ms
+Execution Time: 1.039 ms
+
+=== Unread badge, heaviest user
+SELECT count(*) FROM inbox WHERE user_id = $1 AND NOT read
+
+Aggregate  (cost=8126.98..8126.99 rows=1 width=8) (actual time=19.932..19.938 rows=1 loops=1)
+  Buffers: shared hit=6268
+  ->  Append  (cost=14.07..7994.61 rows=52948 width=0) (actual time=0.172..18.077 rows=53129 loops=1)
+        Buffers: shared hit=6268
+        ->  Bitmap Heap Scan on inbox_p_20261029 inbox_1  (cost=14.07..919.92 rows=1353 width=0) (actual time=0.171..1.984 rows=1336 loops=1)
+              Recheck Cond: ((user_id = 'user-000000'::text) AND (NOT read))
+              Heap Blocks: exact=834
+              Buffers: shared hit=837
+              ->  Bitmap Index Scan on inbox_p_20261029_user_id_idx  (cost=0.00..13.73 rows=1353 width=0) (actual time=0.114..0.114 rows=1336 loops=1)
+                    Index Cond: (user_id = 'user-000000'::text)
+                    Buffers: shared hit=3
+        ->  Bitmap Heap Scan on inbox_p_20261030 inbox_2  (cost=18.24..1192.36 rows=1749 width=0) (actual time=0.223..2.237 rows=1715 loops=1)
+              Recheck Cond: ((user_id = 'user-000000'::text) AND (NOT read))
+              Heap Blocks: exact=1086
+              Buffers: shared hit=1089
+              ->  Bitmap Index Scan on inbox_p_20261030_user_id_idx  (cost=0.00..17.80 rows=1749 width=0) (actual time=0.148..0.148 rows=1715 loops=1)
+                    Index Cond: (user_id = 'user-000000'::text)
+                    Buffers: shared hit=3
+        ->  Bitmap Heap Scan on inbox_p_20261031 inbox_3  (cost=18.12..1186.21 rows=1734 width=0) (actual time=0.226..3.256 rows=1707 loops=1)
+              Recheck Cond: ((user_id = 'user-000000'::text) AND (NOT read))
+              Heap Blocks: exact=1050
+              Buffers: shared hit=1053
+              ->  Bitmap Index Scan on inbox_p_20261031_user_id_idx  (cost=0.00..17.69 rows=1734 width=0) (actual time=0.154..0.154 rows=1707 loops=1)
+                    Index Cond: (user_id = 'user-000000'::text)
+                    Buffers: shared hit=3
+        ->  Bitmap Heap Scan on inbox_p_20261101 inbox_4  (cost=18.55..1209.75 rows=1789 width=0) (actual time=0.205..1.793 rows=1754 loops=1)
+              Recheck Cond: ((user_id = 'user-000000'::text) AND (NOT read))
+              Heap Blocks: exact=1053
+              Buffers: shared hit=1056
+              ->  Bitmap Index Scan on inbox_p_20261101_user_id_idx  (cost=0.00..18.10 rows=1789 width=0) (actual time=0.130..0.131 rows=1754 loops=1)
+                    Index Cond: (user_id = 'user-000000'::text)
+                    Buffers: shared hit=3
+        ->  Bitmap Heap Scan on inbox_p_20261102 inbox_5  (cost=17.72..1163.73 rows=1682 width=0) (actual time=0.179..1.793 rows=1718 loops=1)
+              Recheck Cond: ((user_id = 'user-000000'::text) AND (NOT read))
+              Heap Blocks: exact=1064
+              Buffers: shared hit=1067
+              ->  Bitmap Index Scan on inbox_p_20261102_user_id_idx  (cost=0.00..17.30 rows=1682 width=0) (actual time=0.109..0.109 rows=1718 loops=1)
+                    Index Cond: (user_id = 'user-000000'::text)
+                    Buffers: shared hit=3
+        ->  Bitmap Heap Scan on inbox_p_20261103 inbox_6  (cost=18.22..1191.33 rows=1746 width=0) (actual time=0.183..2.046 rows=1745 loops=1)
+              Recheck Cond: ((user_id = 'user-000000'::text) AND (NOT read))
+              Heap Blocks: exact=1064
+              Buffers: shared hit=1067
+              ->  Bitmap Index Scan on inbox_p_20261103_user_id_idx  (cost=0.00..17.78 rows=1746 width=0) (actual time=0.112..0.112 rows=1745 loops=1)
+                    Index Cond: (user_id = 'user-000000'::text)
+                    Buffers: shared hit=3
+        ->  Index Only Scan using inbox_p_20261104_user_id_idx on inbox_p_20261104 inbox_7  (cost=0.29..34.82 rows=1722 width=0) (actual time=0.022..0.100 rows=1732 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261105_user_id_idx on inbox_p_20261105 inbox_8  (cost=0.29..33.88 rows=1668 width=0) (actual time=0.022..0.093 rows=1658 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261106_user_id_idx on inbox_p_20261106 inbox_9  (cost=0.29..36.17 rows=1799 width=0) (actual time=0.021..0.099 rows=1826 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261107_user_id_idx on inbox_p_20261107 inbox_10  (cost=0.29..35.45 rows=1758 width=0) (actual time=0.032..0.109 rows=1773 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261108_user_id_idx on inbox_p_20261108 inbox_11  (cost=0.29..35.26 rows=1747 width=0) (actual time=0.036..0.115 rows=1793 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261109_user_id_idx on inbox_p_20261109 inbox_12  (cost=0.29..34.73 rows=1717 width=0) (actual time=0.029..0.101 rows=1743 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261110_user_id_idx on inbox_p_20261110 inbox_13  (cost=0.29..35.75 rows=1775 width=0) (actual time=0.034..0.111 rows=1808 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261111_user_id_idx on inbox_p_20261111 inbox_14  (cost=0.29..35.82 rows=1779 width=0) (actual time=0.028..0.103 rows=1785 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261112_user_id_idx on inbox_p_20261112 inbox_15  (cost=0.29..35.24 rows=1746 width=0) (actual time=0.029..0.102 rows=1768 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261113_user_id_idx on inbox_p_20261113 inbox_16  (cost=0.29..35.12 rows=1739 width=0) (actual time=0.034..0.118 rows=1740 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261114_user_id_idx on inbox_p_20261114 inbox_17  (cost=0.29..35.73 rows=1774 width=0) (actual time=0.028..0.098 rows=1736 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261115_user_id_idx on inbox_p_20261115 inbox_18  (cost=0.29..35.78 rows=1777 width=0) (actual time=0.021..0.095 rows=1790 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261116_user_id_idx on inbox_p_20261116 inbox_19  (cost=0.29..34.84 rows=1723 width=0) (actual time=0.021..0.092 rows=1790 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261117_user_id_idx on inbox_p_20261117 inbox_20  (cost=0.29..35.54 rows=1763 width=0) (actual time=0.022..0.101 rows=1716 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261118_user_id_idx on inbox_p_20261118 inbox_21  (cost=0.29..35.12 rows=1739 width=0) (actual time=0.019..0.089 rows=1693 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261119_user_id_idx on inbox_p_20261119 inbox_22  (cost=0.29..35.45 rows=1758 width=0) (actual time=0.042..0.114 rows=1797 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261120_user_id_idx on inbox_p_20261120 inbox_23  (cost=0.29..35.68 rows=1771 width=0) (actual time=0.041..0.116 rows=1872 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261121_user_id_idx on inbox_p_20261121 inbox_24  (cost=0.29..35.45 rows=1758 width=0) (actual time=0.036..0.108 rows=1751 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261122_user_id_idx on inbox_p_20261122 inbox_25  (cost=0.29..33.91 rows=1670 width=0) (actual time=0.029..0.097 rows=1672 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261123_user_id_idx on inbox_p_20261123 inbox_26  (cost=0.29..35.31 rows=1750 width=0) (actual time=0.019..0.098 rows=1701 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261124_user_id_idx on inbox_p_20261124 inbox_27  (cost=0.29..34.05 rows=1678 width=0) (actual time=0.022..0.093 rows=1733 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261125_user_id_idx on inbox_p_20261125 inbox_28  (cost=0.29..35.10 rows=1738 width=0) (actual time=0.019..0.090 rows=1732 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261126_user_id_idx on inbox_p_20261126 inbox_29  (cost=0.29..35.50 rows=1761 width=0) (actual time=0.016..0.088 rows=1790 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261127_user_id_idx on inbox_p_20261127 inbox_30  (cost=0.29..35.66 rows=1770 width=0) (actual time=0.022..0.094 rows=1785 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=4
+        ->  Index Only Scan using inbox_p_20261128_user_id_idx on inbox_p_20261128 inbox_31  (cost=0.28..21.22 rows=1008 width=0) (actual time=0.017..0.053 rows=970 loops=1)
+              Index Cond: (user_id = 'user-000000'::text)
+              Heap Fetches: 0
+              Buffers: shared hit=3
+        ->  Seq Scan on inbox_p_20261129 inbox_32  (cost=0.00..0.00 rows=1 width=0) (actual time=0.004..0.004 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+        ->  Seq Scan on inbox_p_20261130 inbox_33  (cost=0.00..0.00 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+        ->  Seq Scan on inbox_p_20261201 inbox_34  (cost=0.00..0.00 rows=1 width=0) (actual time=0.002..0.002 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+        ->  Seq Scan on inbox_p_20261202 inbox_35  (cost=0.00..0.00 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+        ->  Seq Scan on inbox_p_20261203 inbox_36  (cost=0.00..0.00 rows=1 width=0) (actual time=0.001..0.002 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+        ->  Seq Scan on inbox_p_20261204 inbox_37  (cost=0.00..0.00 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+        ->  Seq Scan on inbox_p_20261205 inbox_38  (cost=0.00..0.00 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1)
+              Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+Planning:
+  Buffers: shared hit=21
+Planning Time: 0.953 ms
+Execution Time: 20.166 ms
+
+=== Status event (rank-conditional update)
+INSERT INTO notification_channels AS c (notification_id, channel, status, rank, detail, created_at) VALUES ($1, $2, $3, $4, $5, $6)
+ON CONFLICT (notification_id, channel, created_at) DO UPDATE SET status = EXCLUDED.status, rank = EXCLUDED.rank, detail = EXCLUDED.detail
+WHERE c.rank < EXCLUDED.rank
+
+Insert on notification_channels c  (cost=0.00..0.01 rows=0 width=0) (actual time=0.019..0.019 rows=0 loops=1)
+  Conflict Resolution: UPDATE
+  Conflict Arbiter Indexes: notification_channels_p_pkey
+  Conflict Filter: (c.rank < excluded.rank)
+  Tuples Inserted: 0
+  Conflicting Tuples: 1
+  Buffers: shared hit=9
+  WAL: records=2 bytes=142
+  ->  Result  (cost=0.00..0.01 rows=1 width=122) (actual time=0.001..0.001 rows=1 loops=1)
+Planning Time: 0.008 ms
+Execution Time: 0.025 ms
+
+=== Create notification with idempotency key
+WITH k AS (
+    INSERT INTO idempotency_keys (producer, key, notification_id) VALUES ($1, $2, $3)
+    ON CONFLICT DO NOTHING RETURNING notification_id)
+INSERT INTO notifications (id, producer, user_id, template_id, category, priority, channels, data, created_at, status)
+SELECT $3, $1, $4, $5, $6, $7, $8, $9, $10, $11 WHERE EXISTS (SELECT 1 FROM k)
+
+Insert on notifications  (cost=0.03..0.04 rows=0 width=0) (actual time=0.038..0.038 rows=0 loops=1)
+  Buffers: shared hit=16
+  WAL: records=6 fpi=1 bytes=7789
+  CTE k
+    ->  Insert on idempotency_keys  (cost=0.00..0.01 rows=1 width=88) (actual time=0.017..0.017 rows=1 loops=1)
+          Conflict Resolution: NOTHING
+          Tuples Inserted: 1
+          Conflicting Tuples: 0
+          Buffers: shared hit=9
+          WAL: records=4 bytes=343
+          ->  Result  (cost=0.00..0.01 rows=1 width=88) (actual time=0.000..0.000 rows=1 loops=1)
+  InitPlan 2
+    ->  CTE Scan on k  (cost=0.00..0.02 rows=1 width=0) (actual time=0.017..0.017 rows=1 loops=1)
+          Buffers: shared hit=9
+          WAL: records=4 bytes=343
+  ->  Result  (cost=0.00..0.01 rows=1 width=282) (actual time=0.018..0.018 rows=1 loops=1)
+        One-Time Filter: (InitPlan 2).col1
+        Buffers: shared hit=9
+        WAL: records=4 bytes=343
+Planning Time: 0.016 ms
+Execution Time: 0.052 ms
+
+=== Sweeper: stuck in SENT for over an hour
+SELECT id FROM notifications WHERE status = 'SENT' AND created_at < $1 ORDER BY created_at LIMIT $2
+
+Limit  (cost=8.23..43.19 rows=500 width=24) (actual time=0.014..0.286 rows=500 loops=1)
+  Buffers: shared hit=268
+  ->  Append  (cost=8.23..7594.46 rows=108470 width=24) (actual time=0.014..0.265 rows=500 loops=1)
+        Buffers: shared hit=268
+        ->  Index Scan using notifications_p_20261029_created_at_idx on notifications_p_20261029 notifications_1  (cost=0.28..202.99 rows=3098 width=24) (actual time=0.013..0.242 rows=500 loops=1)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+              Buffers: shared hit=268
+        ->  Index Scan using notifications_p_20261030_created_at_idx on notifications_p_20261030 notifications_2  (cost=0.28..263.33 rows=4055 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261031_created_at_idx on notifications_p_20261031 notifications_3  (cost=0.28..254.07 rows=3893 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261101_created_at_idx on notifications_p_20261101 notifications_4  (cost=0.28..256.43 rows=3955 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261102_created_at_idx on notifications_p_20261102 notifications_5  (cost=0.28..262.18 rows=4013 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261103_created_at_idx on notifications_p_20261103 notifications_6  (cost=0.28..265.45 rows=4091 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261104_created_at_idx on notifications_p_20261104 notifications_7  (cost=0.28..259.28 rows=4004 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261105_created_at_idx on notifications_p_20261105 notifications_8  (cost=0.28..254.26 rows=3920 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261106_created_at_idx on notifications_p_20261106 notifications_9  (cost=0.28..252.76 rows=3908 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261107_created_at_idx on notifications_p_20261107 notifications_10  (cost=0.28..256.84 rows=3973 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261108_created_at_idx on notifications_p_20261108 notifications_11  (cost=0.28..265.52 rows=4097 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261109_created_at_idx on notifications_p_20261109 notifications_12  (cost=0.28..260.65 rows=4028 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261110_created_at_idx on notifications_p_20261110 notifications_13  (cost=0.28..262.01 rows=4029 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261111_created_at_idx on notifications_p_20261111 notifications_14  (cost=0.28..258.40 rows=3960 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261112_created_at_idx on notifications_p_20261112 notifications_15  (cost=0.28..254.39 rows=3886 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261113_created_at_idx on notifications_p_20261113 notifications_16  (cost=0.28..271.39 rows=4188 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261114_created_at_idx on notifications_p_20261114 notifications_17  (cost=0.28..265.38 rows=4111 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261115_created_at_idx on notifications_p_20261115 notifications_18  (cost=0.28..261.19 rows=4015 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261116_created_at_idx on notifications_p_20261116 notifications_19  (cost=0.28..259.65 rows=4013 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261117_created_at_idx on notifications_p_20261117 notifications_20  (cost=0.28..264.90 rows=4104 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261118_created_at_idx on notifications_p_20261118 notifications_21  (cost=0.28..257.44 rows=3980 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261119_created_at_idx on notifications_p_20261119 notifications_22  (cost=0.28..265.96 rows=4106 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261120_created_at_idx on notifications_p_20261120 notifications_23  (cost=0.28..263.70 rows=4033 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261121_created_at_idx on notifications_p_20261121 notifications_24  (cost=0.28..264.86 rows=4077 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261122_created_at_idx on notifications_p_20261122 notifications_25  (cost=0.28..253.02 rows=3911 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261123_created_at_idx on notifications_p_20261123 notifications_26  (cost=0.28..272.12 rows=4124 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261124_created_at_idx on notifications_p_20261124 notifications_27  (cost=0.28..254.79 rows=3931 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261125_created_at_idx on notifications_p_20261125 notifications_28  (cost=0.28..65.42 rows=964 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261126_created_at_idx on notifications_p_20261126 notifications_29  (cost=0.12..1.24 rows=1 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261127_created_at_idx on notifications_p_20261127 notifications_30  (cost=0.12..1.24 rows=1 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+        ->  Index Scan using notifications_p_20261128_created_at_idx on notifications_p_20261128 notifications_31  (cost=0.12..1.25 rows=1 width=24) (never executed)
+              Index Cond: (created_at < '2026-11-28 04:53:40.275943+00'::timestamp with time zone)
+Planning:
+  Buffers: shared hit=3
+Planning Time: 0.371 ms
+Execution Time: 0.353 ms
+
+=== Range: count one day of notifications
+SELECT count(*) FROM notifications WHERE created_at >= $1 AND created_at < $2
+
+Aggregate  (cost=4046.62..4046.63 rows=1 width=8) (actual time=18.792..18.792 rows=1 loops=1)
+  Buffers: shared hit=2880
+  ->  Seq Scan on notifications_p_20261031 notifications  (cost=0.00..3879.99 rows=66653 width=0) (actual time=0.010..16.747 rows=66666 loops=1)
+        Filter: ((created_at >= '2026-10-31 00:00:00+00'::timestamp with time zone) AND (created_at < '2026-11-01 00:00:00+00'::timestamp with time zone))
+        Buffers: shared hit=2880
+Planning Time: 0.058 ms
+Execution Time: 18.802 ms
+

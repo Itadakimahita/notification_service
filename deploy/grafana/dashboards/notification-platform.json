@@ -1356,7 +1356,7 @@
   },
   {
    "type": "row",
-   "title": "Outbox relay and scheduler",
+   "title": "SIS #3: database tuning (PostgreSQL vs ScyllaDB)",
    "id": 25,
    "collapsed": false,
    "gridPos": {
@@ -1369,9 +1369,9 @@
   },
   {
    "type": "timeseries",
-   "title": "Relay published to Kafka",
+   "title": "Benchmark p99 latency per run",
    "id": 26,
-   "description": "DynamoDB Streams to notifications.requested.",
+   "description": "Client-observed by cmd/dbbench. Each annotation marks the start of a run (store and step). Step numbers follow deploy/db/postgres/schema.",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -1379,6 +1379,754 @@
    "gridPos": {
     "x": 0,
     "y": 72,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.99, sum by (le, store, label, op) (rate(dbbench_op_duration_seconds_bucket{}[$__rate_interval])))",
+     "legendFormat": "{{label}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Benchmark p95 latency per run",
+   "id": 27,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 72,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le, store, label, op) (rate(dbbench_op_duration_seconds_bucket{}[$__rate_interval])))",
+     "legendFormat": "{{label}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Benchmark throughput per run",
+   "id": 28,
+   "description": "irate: each run is a short-lived process, and rate() over a window longer than the run would average it down.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 80,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (store, label, op) (irate(dbbench_ops_total{result=\"ok\"}[$__rate_interval]))",
+     "legendFormat": "{{label}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "Benchmark errors per run",
+   "id": 29,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 80,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (store, label, op) (irate(dbbench_ops_total{result=\"error\"}[$__rate_interval])) or vector(0)",
+     "legendFormat": "{{label}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "PostgreSQL transactions per second (primary vs replica)",
+   "id": 30,
+   "description": "The read replica step moves inbox and get reads from pg-primary to pg-replica.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 88,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job) (rate(pg_stat_database_xact_commit{datname=~\"nb_.*\"}[$__rate_interval]))",
+     "legendFormat": "{{job}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "PostgreSQL rows scanned vs fetched by index",
+   "id": 31,
+   "description": "The live view of EXPLAIN: sequential scans make 'scanned' explode while 'fetched by index' stays flat.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 88,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job) (rate(pg_stat_database_tup_returned{datname=~\"nb_.*\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} rows scanned (seq + index)",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "sum by (job) (rate(pg_stat_database_tup_fetched{datname=~\"nb_.*\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} rows fetched by index",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "PostgreSQL connections by state",
+   "id": 32,
+   "description": "The pooling step compares 400 direct backends with PgBouncer's 20 server connections.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 96,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job, state) (pg_stat_activity_count{datname=~\"nb_.*\"})",
+     "legendFormat": "{{job}} {{state}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "PostgreSQL buffer cache hit ratio",
+   "id": 33,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 96,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     },
+     "min": 0,
+     "max": 1
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job) (rate(pg_stat_database_blks_hit{datname=~\"nb_.*\"}[$__rate_interval])) / (sum by (job) (rate(pg_stat_database_blks_hit{datname=~\"nb_.*\"}[$__rate_interval])) + sum by (job) (rate(pg_stat_database_blks_read{datname=~\"nb_.*\"}[$__rate_interval])))",
+     "legendFormat": "{{job}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "PostgreSQL rows written per second",
+   "id": 34,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 104,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (job) (rate(pg_stat_database_tup_inserted{datname=~\"nb_.*\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} inserted",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "sum by (job) (rate(pg_stat_database_tup_updated{datname=~\"nb_.*\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} updated",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "sum by (job) (rate(pg_stat_database_tup_deleted{datname=~\"nb_.*\"}[$__rate_interval]))",
+     "legendFormat": "{{job}} deleted",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "PostgreSQL replication lag",
+   "id": 35,
+   "description": "Time since the last replayed transaction on the streaming replica. Reads routed there can be this stale.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 104,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "max(pg_replication_lag_seconds{job=\"pg-replica\"})",
+     "legendFormat": "replica lag",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "ScyllaDB coordinator p99 latency",
+   "id": 36,
+   "description": "Server-side latency inside ScyllaDB, excluding the network and the client driver.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 112,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never",
+      "scaleDistribution": {
+       "type": "log",
+       "log": 10
+      }
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.99, sum by (le) (rate(scylla_storage_proxy_coordinator_read_latency_bucket{scheduling_group_name=\"statement\"}[$__rate_interval]))) / 1e6",
+     "legendFormat": "read p99",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.99, sum by (le) (rate(scylla_storage_proxy_coordinator_write_latency_bucket{scheduling_group_name=\"statement\"}[$__rate_interval]))) / 1e6",
+     "legendFormat": "write p99",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "ScyllaDB CQL operations per second",
+   "id": 37,
+   "description": "",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 112,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ops",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(scylla_cql_reads[$__rate_interval]))",
+     "legendFormat": "reads",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "B",
+     "expr": "sum(rate(scylla_cql_inserts[$__rate_interval]))",
+     "legendFormat": "inserts",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    },
+    {
+     "refId": "C",
+     "expr": "sum(rate(scylla_cql_updates[$__rate_interval]))",
+     "legendFormat": "updates",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "timeseries",
+   "title": "ScyllaDB shard utilization",
+   "id": 38,
+   "description": "One line per CPU shard. Near 100% means that shard is the bottleneck.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 120,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent",
+     "custom": {
+      "lineWidth": 1,
+      "fillOpacity": 10,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "table",
+     "placement": "bottom",
+     "calcs": [
+      "lastNotNull",
+      "max"
+     ]
+    },
+    "tooltip": {
+     "mode": "multi"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "scylla_reactor_utilization",
+     "legendFormat": "shard {{shard}}",
+     "datasource": {
+      "type": "prometheus",
+      "uid": "prometheus"
+     }
+    }
+   ]
+  },
+  {
+   "type": "row",
+   "title": "Outbox relay and scheduler",
+   "id": 39,
+   "collapsed": false,
+   "gridPos": {
+    "x": 0,
+    "y": 128,
+    "w": 24,
+    "h": 1
+   },
+   "panels": []
+  },
+  {
+   "type": "timeseries",
+   "title": "Relay published to Kafka",
+   "id": 40,
+   "description": "DynamoDB Streams to notifications.requested.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 129,
     "w": 12,
     "h": 8
    },
@@ -1421,7 +2169,7 @@
   {
    "type": "timeseries",
    "title": "Owned shards (relay and scheduler)",
-   "id": 27,
+   "id": 41,
    "description": "Zero means nothing is publishing or firing. The alerts watch this.",
    "datasource": {
     "type": "prometheus",
@@ -1429,7 +2177,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 72,
+    "y": 129,
     "w": 12,
     "h": 8
    },
@@ -1481,7 +2229,7 @@
   {
    "type": "timeseries",
    "title": "Scheduler re-emitted due requests",
-   "id": 28,
+   "id": 42,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -1489,7 +2237,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 80,
+    "y": 137,
     "w": 12,
     "h": 8
    },
@@ -1532,7 +2280,7 @@
   {
    "type": "timeseries",
    "title": "Accepted vs published (relay keeps up?)",
-   "id": 29,
+   "id": 43,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -1540,7 +2288,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 80,
+    "y": 137,
     "w": 12,
     "h": 8
    },
@@ -1592,11 +2340,11 @@
   {
    "type": "row",
    "title": "Router",
-   "id": 30,
+   "id": 44,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 88,
+    "y": 145,
     "w": 24,
     "h": 1
    },
@@ -1605,7 +2353,7 @@
   {
    "type": "timeseries",
    "title": "Routing time p50 / p95 / p99",
-   "id": 31,
+   "id": 45,
    "description": "Time to apply policy, render and fan out one request. Includes retried infrastructure calls.",
    "datasource": {
     "type": "prometheus",
@@ -1613,7 +2361,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 89,
+    "y": 146,
     "w": 12,
     "h": 8
    },
@@ -1674,7 +2422,7 @@
   {
    "type": "timeseries",
    "title": "Processed by result",
-   "id": 32,
+   "id": 46,
    "description": "ok, retry (infrastructure failure, retried in place) and poison (sent to the router DLQ).",
    "datasource": {
     "type": "prometheus",
@@ -1682,7 +2430,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 89,
+    "y": 146,
     "w": 12,
     "h": 8
    },
@@ -1728,11 +2476,11 @@
   {
    "type": "row",
    "title": "Workers and providers",
-   "id": 33,
+   "id": 47,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 97,
+    "y": 154,
     "w": 24,
     "h": 1
    },
@@ -1741,7 +2489,7 @@
   {
    "type": "timeseries",
    "title": "Outcomes by channel and result",
-   "id": 34,
+   "id": 48,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -1749,7 +2497,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 98,
+    "y": 155,
     "w": 12,
     "h": 8
    },
@@ -1792,7 +2540,7 @@
   {
    "type": "timeseries",
    "title": "Success ratio by channel",
-   "id": 35,
+   "id": 49,
    "description": "Share of send attempts that succeeded, ignoring duplicates, in-flight claims and expired messages.",
    "datasource": {
     "type": "prometheus",
@@ -1800,7 +2548,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 98,
+    "y": 155,
     "w": 12,
     "h": 8
    },
@@ -1843,7 +2591,7 @@
   {
    "type": "timeseries",
    "title": "Provider call latency p50 (by channel)",
-   "id": 36,
+   "id": 50,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -1851,7 +2599,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 106,
+    "y": 163,
     "w": 12,
     "h": 8
    },
@@ -1894,7 +2642,7 @@
   {
    "type": "timeseries",
    "title": "Provider call latency p95 (by channel)",
-   "id": 37,
+   "id": 51,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -1902,7 +2650,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 106,
+    "y": 163,
     "w": 12,
     "h": 8
    },
@@ -1945,7 +2693,7 @@
   {
    "type": "timeseries",
    "title": "Provider call latency p99 (by channel)",
-   "id": 38,
+   "id": 52,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -1953,7 +2701,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 114,
+    "y": 171,
     "w": 12,
     "h": 8
    },
@@ -1996,7 +2744,7 @@
   {
    "type": "timeseries",
    "title": "Retries, dead letters and permanent failures",
-   "id": 39,
+   "id": 53,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2004,7 +2752,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 114,
+    "y": 171,
     "w": 12,
     "h": 8
    },
@@ -2065,7 +2813,7 @@
   {
    "type": "timeseries",
    "title": "Circuit breaker, rate limiting and in-flight conflicts",
-   "id": 40,
+   "id": 54,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2073,7 +2821,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 122,
+    "y": 179,
     "w": 12,
     "h": 8
    },
@@ -2143,11 +2891,11 @@
   {
    "type": "row",
    "title": "Status tracking and webhooks",
-   "id": 41,
+   "id": 55,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 130,
+    "y": 187,
     "w": 24,
     "h": 1
    },
@@ -2156,7 +2904,7 @@
   {
    "type": "timeseries",
    "title": "Status events vs DynamoDB updates",
-   "id": 42,
+   "id": 56,
    "description": "The gap is saved by coalescing. A growing lag next to this panel means the status store is the bottleneck.",
    "datasource": {
     "type": "prometheus",
@@ -2164,7 +2912,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 131,
+    "y": 188,
     "w": 12,
     "h": 8
    },
@@ -2216,7 +2964,7 @@
   {
    "type": "timeseries",
    "title": "Coalescing ratio",
-   "id": 43,
+   "id": 57,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2224,7 +2972,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 131,
+    "y": 188,
     "w": 12,
     "h": 8
    },
@@ -2267,7 +3015,7 @@
   {
    "type": "timeseries",
    "title": "Webhook handler latency p50 / p95 / p99",
-   "id": 44,
+   "id": 58,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2275,7 +3023,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 139,
+    "y": 196,
     "w": 12,
     "h": 8
    },
@@ -2336,7 +3084,7 @@
   {
    "type": "timeseries",
    "title": "Webhook requests by status",
-   "id": 45,
+   "id": 59,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2344,7 +3092,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 139,
+    "y": 196,
     "w": 12,
     "h": 8
    },
@@ -2387,7 +3135,7 @@
   {
    "type": "timeseries",
    "title": "Status topic consumer lag",
-   "id": 46,
+   "id": 60,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2395,7 +3143,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 147,
+    "y": 204,
     "w": 12,
     "h": 8
    },
@@ -2438,11 +3186,11 @@
   {
    "type": "row",
    "title": "Kafka",
-   "id": 47,
+   "id": 61,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 155,
+    "y": 212,
     "w": 24,
     "h": 1
    },
@@ -2451,7 +3199,7 @@
   {
    "type": "timeseries",
    "title": "Consumer lag by group and topic",
-   "id": 48,
+   "id": 62,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2459,7 +3207,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 156,
+    "y": 213,
     "w": 12,
     "h": 8
    },
@@ -2502,7 +3250,7 @@
   {
    "type": "timeseries",
    "title": "Dead-letter depth by topic",
-   "id": 49,
+   "id": 63,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2510,7 +3258,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 156,
+    "y": 213,
     "w": 12,
     "h": 8
    },
@@ -2553,7 +3301,7 @@
   {
    "type": "timeseries",
    "title": "Lag growth rate (positive means falling behind)",
-   "id": 50,
+   "id": 64,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2561,7 +3309,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 164,
+    "y": 221,
     "w": 12,
     "h": 8
    },
@@ -2604,7 +3352,7 @@
   {
    "type": "timeseries",
    "title": "Retry backlog",
-   "id": 51,
+   "id": 65,
    "description": "Messages waiting in retry tiers. Normal under provider trouble, a problem if it never drains.",
    "datasource": {
     "type": "prometheus",
@@ -2612,7 +3360,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 164,
+    "y": 221,
     "w": 12,
     "h": 8
    },
@@ -2655,11 +3403,11 @@
   {
    "type": "row",
    "title": "In-app gateway",
-   "id": 52,
+   "id": 66,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 172,
+    "y": 229,
     "w": 24,
     "h": 1
    },
@@ -2668,7 +3416,7 @@
   {
    "type": "timeseries",
    "title": "Open WebSocket connections",
-   "id": 53,
+   "id": 67,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2676,7 +3424,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 173,
+    "y": 230,
     "w": 12,
     "h": 8
    },
@@ -2719,7 +3467,7 @@
   {
    "type": "timeseries",
    "title": "Pushed vs dropped messages",
-   "id": 54,
+   "id": 68,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2727,7 +3475,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 173,
+    "y": 230,
     "w": 12,
     "h": 8
    },
@@ -2779,11 +3527,11 @@
   {
    "type": "row",
    "title": "Campaigns and mock provider",
-   "id": 55,
+   "id": 69,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 181,
+    "y": 238,
     "w": 24,
     "h": 1
    },
@@ -2792,7 +3540,7 @@
   {
    "type": "timeseries",
    "title": "Campaign recipients accepted",
-   "id": 56,
+   "id": 70,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2800,7 +3548,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 182,
+    "y": 239,
     "w": 12,
     "h": 8
    },
@@ -2843,7 +3591,7 @@
   {
    "type": "timeseries",
    "title": "Mock provider requests",
-   "id": 57,
+   "id": 71,
    "description": "Only present in local runs.",
    "datasource": {
     "type": "prometheus",
@@ -2851,7 +3599,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 182,
+    "y": 239,
     "w": 12,
     "h": 8
    },
@@ -2894,11 +3642,11 @@
   {
    "type": "row",
    "title": "Runtime (all services)",
-   "id": 58,
+   "id": 72,
    "collapsed": false,
    "gridPos": {
     "x": 0,
-    "y": 190,
+    "y": 247,
     "w": 24,
     "h": 1
    },
@@ -2907,7 +3655,7 @@
   {
    "type": "timeseries",
    "title": "Targets up",
-   "id": 59,
+   "id": 73,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2915,7 +3663,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 191,
+    "y": 248,
     "w": 12,
     "h": 8
    },
@@ -2958,7 +3706,7 @@
   {
    "type": "timeseries",
    "title": "Goroutines",
-   "id": 60,
+   "id": 74,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -2966,7 +3714,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 191,
+    "y": 248,
     "w": 12,
     "h": 8
    },
@@ -3009,7 +3757,7 @@
   {
    "type": "timeseries",
    "title": "Resident memory",
-   "id": 61,
+   "id": 75,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -3017,7 +3765,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 199,
+    "y": 256,
     "w": 12,
     "h": 8
    },
@@ -3060,7 +3808,7 @@
   {
    "type": "timeseries",
    "title": "CPU usage",
-   "id": 62,
+   "id": 76,
    "description": "1.0 equals one full core.",
    "datasource": {
     "type": "prometheus",
@@ -3068,7 +3816,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 199,
+    "y": 256,
     "w": 12,
     "h": 8
    },
@@ -3111,7 +3859,7 @@
   {
    "type": "timeseries",
    "title": "GC pause (max)",
-   "id": 63,
+   "id": 77,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -3119,7 +3867,7 @@
    },
    "gridPos": {
     "x": 0,
-    "y": 207,
+    "y": 264,
     "w": 12,
     "h": 8
    },
@@ -3162,7 +3910,7 @@
   {
    "type": "timeseries",
    "title": "Open file descriptors",
-   "id": 64,
+   "id": 78,
    "description": "",
    "datasource": {
     "type": "prometheus",
@@ -3170,7 +3918,7 @@
    },
    "gridPos": {
     "x": 12,
-    "y": 207,
+    "y": 264,
     "w": 12,
     "h": 8
    },
@@ -3210,5 +3958,38 @@
     }
    ]
   }
- ]
+ ],
+ "annotations": {
+  "list": [
+   {
+    "builtIn": 1,
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "hide": true,
+    "iconColor": "rgba(0, 211, 255, 1)",
+    "name": "Annotations & Alerts",
+    "type": "dashboard"
+   },
+   {
+    "datasource": {
+     "type": "grafana",
+     "uid": "-- Grafana --"
+    },
+    "enable": true,
+    "iconColor": "#F2CC0C",
+    "name": "dbbench runs",
+    "target": {
+     "type": "tags",
+     "tags": [
+      "dbbench"
+     ],
+     "limit": 500,
+     "matchAny": true
+    }
+   }
+  ]
+ }
 }

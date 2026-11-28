@@ -1,0 +1,132 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Step 0: baseline (naive schema, primary keys only)</title><style>
+body{background:#0f1115;color:#d7dae0;font:14px/1.45 -apple-system,Segoe UI,sans-serif;margin:24px;max-width:1500px}
+h1{font-size:22px;margin:0 0 4px} .sub{color:#8b93a1;margin-bottom:18px}
+table{border-collapse:collapse;margin:8px 0 22px;width:100%} td,th{border-bottom:1px solid #262b35;padding:6px 10px;text-align:left}
+th{color:#8b93a1;font-weight:600} td.num{text-align:right;font-variant-numeric:tabular-nums}
+h2{font-size:16px;margin:22px 0 6px} pre{background:#161a22;border:1px solid #262b35;border-radius:6px;padding:10px 12px;overflow:auto;font:12px/1.4 ui-monospace,Menlo,monospace;margin:4px 0}
+.sql{color:#9aa4b2} .seq{color:#ff6b6b;font-weight:700} .idx{color:#5ad18a;font-weight:700} .warn{color:#f5c451;font-weight:700} .part{color:#6cb6ff} .t{color:#fff;font-weight:700}
+</style></head><body><h1>Step 0: baseline (naive schema, primary keys only)</h1><div class="sub">PostgreSQL 17, 2 CPU / 3 GB, 2000000 notifications, 200000 users (Zipf), 30 days. EXPLAIN (ANALYZE, BUFFERS, WAL), warm cache. 2026-11-28 10:33</div><table><tr><th>Query</th><th>Top plan node</th><th class=num>Execution time (ms)</th></tr><tr><td>Get notification by id</td><td><span class="idx">Index Scan</span> using notifications_pkey on notifications</td><td class=num>0.030</td></tr><tr><td>Inbox page, heaviest user (user-000000)</td><td><span class="seq">Parallel Seq Scan</span> on inbox</td><td class=num>117.700</td></tr><tr><td>Unread badge, heaviest user</td><td><span class="seq">Parallel Seq Scan</span> on inbox</td><td class=num>86.796</td></tr><tr><td>Status event (rank-conditional update)</td><td><span class="idx">Index Scan</span> using notifications_pkey on notifications</td><td class=num>0.038</td></tr><tr><td>Create notification with idempotency key</td><td>Insert on notifications</td><td class=num>0.042</td></tr><tr><td>Sweeper: stuck in SENT for over an hour</td><td><span class="seq">Parallel Seq Scan</span> on notifications</td><td class=num>435.432</td></tr><tr><td>Range: count one day of notifications</td><td><span class="seq">Parallel Seq Scan</span> on notifications</td><td class=num>236.689</td></tr></table><h2>Get notification by id</h2><pre class="sql">SELECT id, producer, user_id, template_id, category, priority, channels, data, created_at, status, channel_status
+FROM notifications WHERE id = $1</pre><pre><span class="idx">Index Scan</span> using notifications_pkey on notifications  (cost=0.43..2.65 rows=1 width=481) (actual time=0.013..0.013 rows=1 loops=1)
+  Index Cond: (id = &#39;01a218ea-a2c0-700e-bf5f-e3391c4bc394&#39;::uuid)
+  Buffers: shared hit=4
+<span class="t">Planning Time: 0.025 ms</span>
+<span class="t">Execution Time: 0.030 ms</span></pre><h2>Inbox page, heaviest user (user-000000)</h2><pre class="sql">SELECT id, notification_id, title, body, read, created_at FROM inbox
+WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2</pre><pre>Limit  (cost=62687.02..62689.35 rows=20 width=153) (actual time=116.175..117.666 rows=20 loops=1)
+  Buffers: shared hit=2488 read=45930
+  I/O Timings: shared read=109.998
+  -&gt;  Gather Merge  (cost=62687.02..88467.02 rows=220956 width=153) (actual time=116.171..117.660 rows=20 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2488 read=45930
+        I/O Timings: shared read=109.998
+        -&gt;  <span class="warn">Sort</span>  (cost=61686.99..61963.19 rows=110478 width=153) (actual time=113.783..113.783 rows=17 loops=3)
+              <span class="warn">Sort</span> Key: created_at DESC, id DESC
+              <span class="warn">Sort Method: top-</span>N heapsort  Memory: 35kB
+              Buffers: shared hit=2488 read=45930
+              I/O Timings: shared read=109.998
+              Worker 0:  <span class="warn">Sort Method: top-</span>N heapsort  Memory: 35kB
+              Worker 1:  <span class="warn">Sort Method: top-</span>N heapsort  Memory: 35kB
+              -&gt;  <span class="seq">Parallel Seq Scan</span> on inbox  (cost=0.00..58747.21 rows=110478 width=153) (actual time=0.051..90.718 rows=87506 loops=3)
+                    Filter: (user_id = &#39;user-000000&#39;::text)
+                    <span class="warn">Rows Removed by Filter: 579161</span>
+                    Buffers: shared hit=2400 read=45930
+                    I/O Timings: shared read=109.998
+<span class="t">Planning Time: 0.142 ms</span>
+<span class="t">Execution Time: 117.700 ms</span></pre><h2>Unread badge, heaviest user</h2><pre class="sql">SELECT count(*) FROM inbox WHERE user_id = $1 AND NOT read</pre><pre>Finalize Aggregate  (cost=59803.38..59803.39 rows=1 width=8) (actual time=85.568..86.782 rows=1 loops=1)
+  Buffers: shared hit=2592 read=45738
+  I/O Timings: shared read=124.976
+  -&gt;  Gather  (cost=59803.16..59803.37 rows=2 width=8) (actual time=85.487..86.778 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2592 read=45738
+        I/O Timings: shared read=124.976
+        -&gt;  Partial Aggregate  (cost=58803.16..58803.17 rows=1 width=8) (actual time=84.276..84.277 rows=1 loops=3)
+              Buffers: shared hit=2592 read=45738
+              I/O Timings: shared read=124.976
+              -&gt;  <span class="seq">Parallel Seq Scan</span> on inbox  (cost=0.00..58747.21 rows=22379 width=0) (actual time=0.027..83.684 rows=17710 loops=3)
+                    Filter: ((NOT read) AND (user_id = &#39;user-000000&#39;::text))
+                    <span class="warn">Rows Removed by Filter: 648957</span>
+                    Buffers: shared hit=2592 read=45738
+                    I/O Timings: shared read=124.976
+<span class="t">Planning Time: 0.039 ms</span>
+<span class="t">Execution Time: 86.796 ms</span></pre><h2>Status event (rank-conditional update)</h2><pre class="sql">UPDATE notifications
+SET channel_status = jsonb_set(channel_status, ARRAY[$2::text], jsonb_build_object(&#39;status&#39;, $3::text, &#39;rank&#39;, $4::int, &#39;detail&#39;, $5::text))
+WHERE id = $1 AND coalesce((channel_status -&gt; $2::text -&gt;&gt; &#39;rank&#39;)::int, -1) &lt; $4</pre><pre>Update on notifications  (cost=0.43..2.66 rows=0 width=0) (actual time=0.032..0.032 rows=0 loops=1)
+  Buffers: shared hit=14
+  WAL: records=3 bytes=714
+  -&gt;  <span class="idx">Index Scan</span> using notifications_pkey on notifications  (cost=0.43..2.66 rows=1 width=38) (actual time=0.012..0.013 rows=1 loops=1)
+        Index Cond: (id = &#39;01a218ea-a2c0-700e-bf5f-e3391c4bc394&#39;::uuid)
+        Filter: (COALESCE((((channel_status -&gt; &#39;push&#39;::text) -&gt;&gt; &#39;rank&#39;::text))::integer, &#39;-1&#39;::integer) &lt; 6)
+        Buffers: shared hit=6
+<span class="t">Planning Time: 0.023 ms</span>
+<span class="t">Execution Time: 0.038 ms</span></pre><h2>Create notification with idempotency key</h2><pre class="sql">WITH k AS (
+    INSERT INTO idempotency_keys (producer, key, notification_id) VALUES ($1, $2, $3)
+    ON CONFLICT DO NOTHING RETURNING notification_id)
+INSERT INTO notifications (id, producer, user_id, template_id, category, priority, channels, data, created_at, status)
+SELECT $3, $1, $4, $5, $6, $7, $8, $9, $10, $11 WHERE EXISTS (SELECT 1 FROM k)</pre><pre>Insert on notifications  (cost=0.03..0.04 rows=0 width=0) (actual time=0.028..0.028 rows=0 loops=1)
+  Buffers: shared hit=10
+  WAL: records=5 bytes=567
+  CTE k
+    -&gt;  Insert on idempotency_keys  (cost=0.00..0.01 rows=1 width=88) (actual time=0.022..0.022 rows=1 loops=1)
+          Conflict Resolution: NOTHING
+          Tuples Inserted: 1
+          Conflicting Tuples: 0
+          Buffers: shared hit=7
+          WAL: records=3 bytes=279
+          -&gt;  Result  (cost=0.00..0.01 rows=1 width=88) (actual time=0.000..0.001 rows=1 loops=1)
+  InitPlan 2
+    -&gt;  CTE Scan on k  (cost=0.00..0.02 rows=1 width=0) (actual time=0.023..0.023 rows=1 loops=1)
+          Buffers: shared hit=7
+          WAL: records=3 bytes=279
+  -&gt;  Result  (cost=0.00..0.01 rows=1 width=314) (actual time=0.024..0.024 rows=1 loops=1)
+        One-Time Filter: (InitPlan 2).col1
+        Buffers: shared hit=7
+        WAL: records=3 bytes=279
+<span class="t">Planning Time: 0.038 ms</span>
+<span class="t">Execution Time: 0.042 ms</span></pre><h2>Sweeper: stuck in SENT for over an hour</h2><pre class="sql">SELECT id FROM notifications WHERE status = &#39;SENT&#39; AND created_at &lt; $1 ORDER BY created_at LIMIT $2</pre><pre>Limit  (cost=148314.90..148373.24 rows=500 width=24) (actual time=431.630..435.085 rows=500 loops=1)
+  Buffers: shared hit=2220 read=130423
+  I/O Timings: shared read=1012.226
+  -&gt;  Gather Merge  (cost=148314.90..158832.43 rows=90144 width=24) (actual time=428.975..432.409 rows=500 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2220 read=130423
+        I/O Timings: shared read=1012.226
+        -&gt;  <span class="warn">Sort</span>  (cost=147314.88..147427.56 rows=45072 width=24) (actual time=419.056..419.070 rows=500 loops=3)
+              <span class="warn">Sort</span> Key: created_at
+              <span class="warn">Sort Method: top-</span>N heapsort  Memory: 60kB
+              Buffers: shared hit=2220 read=130423
+              I/O Timings: shared read=1012.226
+              Worker 0:  <span class="warn">Sort Method: top-</span>N heapsort  Memory: 60kB
+              Worker 1:  <span class="warn">Sort Method: top-</span>N heapsort  Memory: 60kB
+              -&gt;  <span class="seq">Parallel Seq Scan</span> on notifications  (cost=0.00..145068.99 rows=45072 width=24) (actual time=2.585..416.198 rows=35966 loops=3)
+                    Filter: ((created_at &lt; &#39;2026-11-28 04:33:42.592122+00&#39;::timestamp with time zone) AND (status = &#39;SENT&#39;::text))
+                    <span class="warn">Rows Removed by Filter: 630701</span>
+                    Buffers: shared hit=2146 read=130423
+                    I/O Timings: shared read=1012.226
+<span class="t">Planning Time: 0.054 ms</span>
+JIT:
+  Functions: 13
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 0.881 ms (Deform 0.401 ms), Inlining 0.000 ms, Optimization 0.658 ms, Emission 9.000 ms, Total 10.539 ms
+<span class="t">Execution Time: 435.432 ms</span></pre><h2>Range: count one day of notifications</h2><pre class="sql">SELECT count(*) FROM notifications WHERE created_at &gt;= $1 AND created_at &lt; $2</pre><pre>Finalize Aggregate  (cost=146138.86..146138.87 rows=1 width=8) (actual time=233.408..236.457 rows=1 loops=1)
+  Buffers: shared hit=2338 read=130231
+  I/O Timings: shared read=472.057
+  -&gt;  Gather  (cost=146138.64..146138.85 rows=2 width=8) (actual time=233.299..236.448 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2338 read=130231
+        I/O Timings: shared read=472.057
+        -&gt;  Partial Aggregate  (cost=145138.64..145138.65 rows=1 width=8) (actual time=225.635..225.637 rows=1 loops=3)
+              Buffers: shared hit=2338 read=130231
+              I/O Timings: shared read=472.057
+              -&gt;  <span class="seq">Parallel Seq Scan</span> on notifications  (cost=0.00..145068.99 rows=27862 width=0) (actual time=7.601..224.903 rows=22222 loops=3)
+                    Filter: ((created_at &gt;= &#39;2026-10-31 00:00:00+00&#39;::timestamp with time zone) AND (created_at &lt; &#39;2026-11-01 00:00:00+00&#39;::timestamp with time zone))
+                    <span class="warn">Rows Removed by Filter: 644445</span>
+                    Buffers: shared hit=2338 read=130231
+                    I/O Timings: shared read=472.057
+<span class="t">Planning Time: 0.042 ms</span>
+JIT:
+  Functions: 14
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 0.732 ms (Deform 0.222 ms), Inlining 0.000 ms, Optimization 0.434 ms, Emission 7.528 ms, Total 8.694 ms
+<span class="t">Execution Time: 236.689 ms</span></pre></body></html>

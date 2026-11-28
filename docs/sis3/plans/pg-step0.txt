@@ -1,0 +1,159 @@
+=== Get notification by id
+SELECT id, producer, user_id, template_id, category, priority, channels, data, created_at, status, channel_status
+FROM notifications WHERE id = $1
+
+Index Scan using notifications_pkey on notifications  (cost=0.43..2.65 rows=1 width=481) (actual time=0.013..0.013 rows=1 loops=1)
+  Index Cond: (id = '01a218ea-a2c0-700e-bf5f-e3391c4bc394'::uuid)
+  Buffers: shared hit=4
+Planning Time: 0.025 ms
+Execution Time: 0.030 ms
+
+=== Inbox page, heaviest user (user-000000)
+SELECT id, notification_id, title, body, read, created_at FROM inbox
+WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2
+
+Limit  (cost=62687.02..62689.35 rows=20 width=153) (actual time=116.175..117.666 rows=20 loops=1)
+  Buffers: shared hit=2488 read=45930
+  I/O Timings: shared read=109.998
+  ->  Gather Merge  (cost=62687.02..88467.02 rows=220956 width=153) (actual time=116.171..117.660 rows=20 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2488 read=45930
+        I/O Timings: shared read=109.998
+        ->  Sort  (cost=61686.99..61963.19 rows=110478 width=153) (actual time=113.783..113.783 rows=17 loops=3)
+              Sort Key: created_at DESC, id DESC
+              Sort Method: top-N heapsort  Memory: 35kB
+              Buffers: shared hit=2488 read=45930
+              I/O Timings: shared read=109.998
+              Worker 0:  Sort Method: top-N heapsort  Memory: 35kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 35kB
+              ->  Parallel Seq Scan on inbox  (cost=0.00..58747.21 rows=110478 width=153) (actual time=0.051..90.718 rows=87506 loops=3)
+                    Filter: (user_id = 'user-000000'::text)
+                    Rows Removed by Filter: 579161
+                    Buffers: shared hit=2400 read=45930
+                    I/O Timings: shared read=109.998
+Planning Time: 0.142 ms
+Execution Time: 117.700 ms
+
+=== Unread badge, heaviest user
+SELECT count(*) FROM inbox WHERE user_id = $1 AND NOT read
+
+Finalize Aggregate  (cost=59803.38..59803.39 rows=1 width=8) (actual time=85.568..86.782 rows=1 loops=1)
+  Buffers: shared hit=2592 read=45738
+  I/O Timings: shared read=124.976
+  ->  Gather  (cost=59803.16..59803.37 rows=2 width=8) (actual time=85.487..86.778 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2592 read=45738
+        I/O Timings: shared read=124.976
+        ->  Partial Aggregate  (cost=58803.16..58803.17 rows=1 width=8) (actual time=84.276..84.277 rows=1 loops=3)
+              Buffers: shared hit=2592 read=45738
+              I/O Timings: shared read=124.976
+              ->  Parallel Seq Scan on inbox  (cost=0.00..58747.21 rows=22379 width=0) (actual time=0.027..83.684 rows=17710 loops=3)
+                    Filter: ((NOT read) AND (user_id = 'user-000000'::text))
+                    Rows Removed by Filter: 648957
+                    Buffers: shared hit=2592 read=45738
+                    I/O Timings: shared read=124.976
+Planning Time: 0.039 ms
+Execution Time: 86.796 ms
+
+=== Status event (rank-conditional update)
+UPDATE notifications
+SET channel_status = jsonb_set(channel_status, ARRAY[$2::text], jsonb_build_object('status', $3::text, 'rank', $4::int, 'detail', $5::text))
+WHERE id = $1 AND coalesce((channel_status -> $2::text ->> 'rank')::int, -1) < $4
+
+Update on notifications  (cost=0.43..2.66 rows=0 width=0) (actual time=0.032..0.032 rows=0 loops=1)
+  Buffers: shared hit=14
+  WAL: records=3 bytes=714
+  ->  Index Scan using notifications_pkey on notifications  (cost=0.43..2.66 rows=1 width=38) (actual time=0.012..0.013 rows=1 loops=1)
+        Index Cond: (id = '01a218ea-a2c0-700e-bf5f-e3391c4bc394'::uuid)
+        Filter: (COALESCE((((channel_status -> 'push'::text) ->> 'rank'::text))::integer, '-1'::integer) < 6)
+        Buffers: shared hit=6
+Planning Time: 0.023 ms
+Execution Time: 0.038 ms
+
+=== Create notification with idempotency key
+WITH k AS (
+    INSERT INTO idempotency_keys (producer, key, notification_id) VALUES ($1, $2, $3)
+    ON CONFLICT DO NOTHING RETURNING notification_id)
+INSERT INTO notifications (id, producer, user_id, template_id, category, priority, channels, data, created_at, status)
+SELECT $3, $1, $4, $5, $6, $7, $8, $9, $10, $11 WHERE EXISTS (SELECT 1 FROM k)
+
+Insert on notifications  (cost=0.03..0.04 rows=0 width=0) (actual time=0.028..0.028 rows=0 loops=1)
+  Buffers: shared hit=10
+  WAL: records=5 bytes=567
+  CTE k
+    ->  Insert on idempotency_keys  (cost=0.00..0.01 rows=1 width=88) (actual time=0.022..0.022 rows=1 loops=1)
+          Conflict Resolution: NOTHING
+          Tuples Inserted: 1
+          Conflicting Tuples: 0
+          Buffers: shared hit=7
+          WAL: records=3 bytes=279
+          ->  Result  (cost=0.00..0.01 rows=1 width=88) (actual time=0.000..0.001 rows=1 loops=1)
+  InitPlan 2
+    ->  CTE Scan on k  (cost=0.00..0.02 rows=1 width=0) (actual time=0.023..0.023 rows=1 loops=1)
+          Buffers: shared hit=7
+          WAL: records=3 bytes=279
+  ->  Result  (cost=0.00..0.01 rows=1 width=314) (actual time=0.024..0.024 rows=1 loops=1)
+        One-Time Filter: (InitPlan 2).col1
+        Buffers: shared hit=7
+        WAL: records=3 bytes=279
+Planning Time: 0.038 ms
+Execution Time: 0.042 ms
+
+=== Sweeper: stuck in SENT for over an hour
+SELECT id FROM notifications WHERE status = 'SENT' AND created_at < $1 ORDER BY created_at LIMIT $2
+
+Limit  (cost=148314.90..148373.24 rows=500 width=24) (actual time=431.630..435.085 rows=500 loops=1)
+  Buffers: shared hit=2220 read=130423
+  I/O Timings: shared read=1012.226
+  ->  Gather Merge  (cost=148314.90..158832.43 rows=90144 width=24) (actual time=428.975..432.409 rows=500 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2220 read=130423
+        I/O Timings: shared read=1012.226
+        ->  Sort  (cost=147314.88..147427.56 rows=45072 width=24) (actual time=419.056..419.070 rows=500 loops=3)
+              Sort Key: created_at
+              Sort Method: top-N heapsort  Memory: 60kB
+              Buffers: shared hit=2220 read=130423
+              I/O Timings: shared read=1012.226
+              Worker 0:  Sort Method: top-N heapsort  Memory: 60kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 60kB
+              ->  Parallel Seq Scan on notifications  (cost=0.00..145068.99 rows=45072 width=24) (actual time=2.585..416.198 rows=35966 loops=3)
+                    Filter: ((created_at < '2026-11-28 04:33:42.592122+00'::timestamp with time zone) AND (status = 'SENT'::text))
+                    Rows Removed by Filter: 630701
+                    Buffers: shared hit=2146 read=130423
+                    I/O Timings: shared read=1012.226
+Planning Time: 0.054 ms
+JIT:
+  Functions: 13
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 0.881 ms (Deform 0.401 ms), Inlining 0.000 ms, Optimization 0.658 ms, Emission 9.000 ms, Total 10.539 ms
+Execution Time: 435.432 ms
+
+=== Range: count one day of notifications
+SELECT count(*) FROM notifications WHERE created_at >= $1 AND created_at < $2
+
+Finalize Aggregate  (cost=146138.86..146138.87 rows=1 width=8) (actual time=233.408..236.457 rows=1 loops=1)
+  Buffers: shared hit=2338 read=130231
+  I/O Timings: shared read=472.057
+  ->  Gather  (cost=146138.64..146138.85 rows=2 width=8) (actual time=233.299..236.448 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=2338 read=130231
+        I/O Timings: shared read=472.057
+        ->  Partial Aggregate  (cost=145138.64..145138.65 rows=1 width=8) (actual time=225.635..225.637 rows=1 loops=3)
+              Buffers: shared hit=2338 read=130231
+              I/O Timings: shared read=472.057
+              ->  Parallel Seq Scan on notifications  (cost=0.00..145068.99 rows=27862 width=0) (actual time=7.601..224.903 rows=22222 loops=3)
+                    Filter: ((created_at >= '2026-10-31 00:00:00+00'::timestamp with time zone) AND (created_at < '2026-11-01 00:00:00+00'::timestamp with time zone))
+                    Rows Removed by Filter: 644445
+                    Buffers: shared hit=2338 read=130231
+                    I/O Timings: shared read=472.057
+Planning Time: 0.042 ms
+JIT:
+  Functions: 14
+  Options: Inlining false, Optimization false, Expressions true, Deforming true
+  Timing: Generation 0.732 ms (Deform 0.222 ms), Inlining 0.000 ms, Optimization 0.434 ms, Emission 7.528 ms, Total 8.694 ms
+Execution Time: 236.689 ms
+

@@ -1,0 +1,87 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Step 2: write-path schema (narrow channel table, fillfactor)</title><style>
+body{background:#0f1115;color:#d7dae0;font:14px/1.45 -apple-system,Segoe UI,sans-serif;margin:24px;max-width:1500px}
+h1{font-size:22px;margin:0 0 4px} .sub{color:#8b93a1;margin-bottom:18px}
+table{border-collapse:collapse;margin:8px 0 22px;width:100%} td,th{border-bottom:1px solid #262b35;padding:6px 10px;text-align:left}
+th{color:#8b93a1;font-weight:600} td.num{text-align:right;font-variant-numeric:tabular-nums}
+h2{font-size:16px;margin:22px 0 6px} pre{background:#161a22;border:1px solid #262b35;border-radius:6px;padding:10px 12px;overflow:auto;font:12px/1.4 ui-monospace,Menlo,monospace;margin:4px 0}
+.sql{color:#9aa4b2} .seq{color:#ff6b6b;font-weight:700} .idx{color:#5ad18a;font-weight:700} .warn{color:#f5c451;font-weight:700} .part{color:#6cb6ff} .t{color:#fff;font-weight:700}
+</style></head><body><h1>Step 2: write-path schema (narrow channel table, fillfactor)</h1><div class="sub">PostgreSQL 17, 2 CPU / 3 GB, 2000000 notifications, 200000 users (Zipf), 30 days. EXPLAIN (ANALYZE, BUFFERS, WAL), warm cache. 2026-11-28 10:46</div><table><tr><th>Query</th><th>Top plan node</th><th class=num>Execution time (ms)</th></tr><tr><td>Get notification by id</td><td><span class="idx">Index Scan</span> using notifications_pkey on notifications n</td><td class=num>0.062</td></tr><tr><td>Inbox page, heaviest user (user-000000)</td><td><span class="idx">Index Scan</span> using inbox_user_created_idx on inbox</td><td class=num>0.031</td></tr><tr><td>Unread badge, heaviest user</td><td><span class="idx">Index Only Scan</span> using inbox_unread_idx on inbox</td><td class=num>3.731</td></tr><tr><td>Status event (rank-conditional update)</td><td>Insert on notification_channels c</td><td class=num>0.034</td></tr><tr><td>Create notification with idempotency key</td><td>Insert on notifications</td><td class=num>0.391</td></tr><tr><td>Sweeper: stuck in SENT for over an hour</td><td><span class="idx">Index Scan</span> using notifications_sent_idx on notifications</td><td class=num>1.264</td></tr><tr><td>Range: count one day of notifications</td><td><span class="idx">Index Only Scan</span> using notifications_created_idx on notifications</td><td class=num>5.718</td></tr></table><h2>Get notification by id</h2><pre class="sql">SELECT n.id, n.producer, n.user_id, n.template_id, n.category, n.priority, n.channels, n.data, n.created_at, n.status,
+       coalesce((SELECT jsonb_object_agg(c.channel, jsonb_build_object(&#39;status&#39;, c.status, &#39;rank&#39;, c.rank, &#39;detail&#39;, c.detail))
+                 FROM notification_channels c WHERE c.notification_id = n.id), &#39;{}&#39;)
+FROM notifications n WHERE n.id = $1</pre><pre><span class="idx">Index Scan</span> using notifications_pkey on notifications n  (cost=0.43..6.82 rows=1 width=298) (actual time=0.033..0.034 rows=1 loops=1)
+  Index Cond: (id = &#39;01a218ea-a2c0-700e-bf5f-e3391c4bc394&#39;::uuid)
+  Buffers: shared hit=8
+  SubPlan 1
+    -&gt;  Aggregate  (cost=4.17..4.18 rows=1 width=32) (actual time=0.021..0.021 rows=1 loops=1)
+          Buffers: shared hit=4
+          -&gt;  <span class="idx">Index Scan</span> using notification_channels_pkey on notification_channels c  (cost=0.43..4.15 rows=4 width=17) (actual time=0.006..0.007 rows=3 loops=1)
+                Index Cond: (notification_id = n.id)
+                Buffers: shared hit=4
+<span class="t">Planning Time: 0.066 ms</span>
+<span class="t">Execution Time: 0.062 ms</span></pre><h2>Inbox page, heaviest user (user-000000)</h2><pre class="sql">SELECT id, notification_id, title, body, read, created_at FROM inbox
+WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2</pre><pre>Limit  (cost=0.43..4.95 rows=20 width=153) (actual time=0.017..0.023 rows=20 loops=1)
+  Buffers: shared hit=7
+  -&gt;  <span class="idx">Index Scan</span> using inbox_user_created_idx on inbox  (cost=0.43..59500.83 rows=262858 width=153) (actual time=0.017..0.022 rows=20 loops=1)
+        Index Cond: (user_id = &#39;user-000000&#39;::text)
+        Buffers: shared hit=7
+<span class="t">Planning Time: 0.037 ms</span>
+<span class="t">Execution Time: 0.031 ms</span></pre><h2>Unread badge, heaviest user</h2><pre class="sql">SELECT count(*) FROM inbox WHERE user_id = $1 AND NOT read</pre><pre>Aggregate  (cost=1149.19..1149.20 rows=1 width=8) (actual time=3.719..3.719 rows=1 loops=1)
+  Buffers: shared hit=50
+  -&gt;  <span class="idx">Index Only Scan</span> using inbox_unread_idx on inbox  (cost=0.42..1017.28 rows=52764 width=0) (actual time=0.021..2.105 rows=53129 loops=1)
+        Index Cond: (user_id = &#39;user-000000&#39;::text)
+        <span class="warn">Heap Fetches: 0</span>
+        Buffers: shared hit=50
+<span class="t">Planning Time: 0.033 ms</span>
+<span class="t">Execution Time: 3.731 ms</span></pre><h2>Status event (rank-conditional update)</h2><pre class="sql">INSERT INTO notification_channels AS c (notification_id, channel, status, rank, detail) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (notification_id, channel) DO UPDATE SET status = EXCLUDED.status, rank = EXCLUDED.rank, detail = EXCLUDED.detail
+WHERE c.rank &lt; EXCLUDED.rank</pre><pre>Insert on notification_channels c  (cost=0.00..0.01 rows=0 width=0) (actual time=0.028..0.028 rows=0 loops=1)
+  Conflict Resolution: UPDATE
+  Conflict Arbiter Indexes: notification_channels_pkey
+  Conflict Filter: (c.rank &lt; excluded.rank)
+  Tuples Inserted: 0
+  Conflicting Tuples: 1
+  Buffers: shared hit=6
+  WAL: records=2 bytes=136
+  -&gt;  Result  (cost=0.00..0.01 rows=1 width=114) (actual time=0.001..0.001 rows=1 loops=1)
+<span class="t">Planning Time: 0.006 ms</span>
+<span class="t">Execution Time: 0.034 ms</span></pre><h2>Create notification with idempotency key</h2><pre class="sql">WITH k AS (
+    INSERT INTO idempotency_keys (producer, key, notification_id) VALUES ($1, $2, $3)
+    ON CONFLICT DO NOTHING RETURNING notification_id)
+INSERT INTO notifications (id, producer, user_id, template_id, category, priority, channels, data, created_at, status)
+SELECT $3, $1, $4, $5, $6, $7, $8, $9, $10, $11 WHERE EXISTS (SELECT 1 FROM k)</pre><pre>Insert on notifications  (cost=0.03..0.04 rows=0 width=0) (actual time=0.347..0.348 rows=0 loops=1)
+  Buffers: shared hit=15 read=1 dirtied=1
+  I/O Timings: shared read=0.171
+  WAL: records=7 fpi=1 bytes=7793
+  CTE k
+    -&gt;  Insert on idempotency_keys  (cost=0.00..0.01 rows=1 width=88) (actual time=0.132..0.132 rows=1 loops=1)
+          Conflict Resolution: NOTHING
+          Tuples Inserted: 1
+          Conflicting Tuples: 0
+          Buffers: shared hit=9
+          WAL: records=4 bytes=343
+          -&gt;  Result  (cost=0.00..0.01 rows=1 width=88) (actual time=0.001..0.001 rows=1 loops=1)
+  InitPlan 2
+    -&gt;  CTE Scan on k  (cost=0.00..0.02 rows=1 width=0) (actual time=0.133..0.133 rows=1 loops=1)
+          Buffers: shared hit=9
+          WAL: records=4 bytes=343
+  -&gt;  Result  (cost=0.00..0.01 rows=1 width=286) (actual time=0.135..0.135 rows=1 loops=1)
+        One-Time Filter: (InitPlan 2).col1
+        Buffers: shared hit=9
+        WAL: records=4 bytes=343
+<span class="t">Planning Time: 0.108 ms</span>
+<span class="t">Execution Time: 0.391 ms</span></pre><h2>Sweeper: stuck in SENT for over an hour</h2><pre class="sql">SELECT id FROM notifications WHERE status = &#39;SENT&#39; AND created_at &lt; $1 ORDER BY created_at LIMIT $2</pre><pre>Limit  (cost=0.42..32.43 rows=500 width=24) (actual time=0.028..1.216 rows=500 loops=1)
+  Buffers: shared hit=266
+  -&gt;  <span class="idx">Index Scan</span> using notifications_sent_idx on notifications  (cost=0.42..6968.04 rows=108832 width=24) (actual time=0.027..1.183 rows=500 loops=1)
+        Index Cond: (created_at &lt; &#39;2026-11-28 04:46:09.188452+00&#39;::timestamp with time zone)
+        Buffers: shared hit=266
+Planning:
+  Buffers: shared hit=4
+<span class="t">Planning Time: 0.128 ms</span>
+<span class="t">Execution Time: 1.264 ms</span></pre><h2>Range: count one day of notifications</h2><pre class="sql">SELECT count(*) FROM notifications WHERE created_at &gt;= $1 AND created_at &lt; $2</pre><pre>Aggregate  (cost=1726.88..1726.89 rows=1 width=8) (actual time=5.696..5.697 rows=1 loops=1)
+  Buffers: shared hit=186
+  -&gt;  <span class="idx">Index Only Scan</span> using notifications_created_idx on notifications  (cost=0.43..1557.79 rows=67638 width=0) (actual time=0.043..3.715 rows=66666 loops=1)
+        Index Cond: ((created_at &gt;= &#39;2026-10-31 00:00:00+00&#39;::timestamp with time zone) AND (created_at &lt; &#39;2026-11-01 00:00:00+00&#39;::timestamp with time zone))
+        <span class="warn">Heap Fetches: 0</span>
+        Buffers: shared hit=186
+<span class="t">Planning Time: 0.063 ms</span>
+<span class="t">Execution Time: 5.718 ms</span></pre></body></html>

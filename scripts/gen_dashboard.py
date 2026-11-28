@@ -41,8 +41,10 @@ def targets(exprs):
     return [{"refId": chr(65 + i), "expr": e, "legendFormat": l, "datasource": DS} for i, (e, l) in enumerate(exprs)]
 
 
-def ts(title, exprs, unit="short", w=12, h=8, desc="", line=None, stack=False, ymax=None):
+def ts(title, exprs, unit="short", w=12, h=8, desc="", line=None, stack=False, ymax=None, log=False):
     defaults = {"unit": unit, "custom": {"lineWidth": 1, "fillOpacity": 10, "showPoints": "never"}}
+    if log:
+        defaults["custom"]["scaleDistribution"] = {"type": "log", "log": 10}
     if ymax is not None:
         defaults["min"], defaults["max"] = 0, ymax
     if stack:
@@ -138,6 +140,43 @@ ts("Batch handler latency REST vs gRPC", pct(HTTP, f'{APIJOB},route="/v1/notific
 ts("Get handler latency REST vs gRPC", pct(HTTP, f'{APIJOB},route="/v1/notifications/{{id}}"', legend="REST") +
    pct(GRPC, f'{APIJOB},method="GetNotification"', legend="gRPC"), "s", desc=SRVDESC)
 
+# ---------------------------------------------------------------- SIS #3 databases
+DBB = "dbbench_op_duration_seconds"
+NB = 'datname=~"nb_.*"'
+SCY_STMT = 'scheduling_group_name="statement"'
+row("SIS #3: database tuning (PostgreSQL vs ScyllaDB)")
+ts("Benchmark p99 latency per run", [(q(0.99, DBB, "", "store, label, op"), "{{label}}")], "s", log=True,
+   desc="Client-observed by cmd/dbbench. Each annotation marks the start of a run (store and step). Step numbers follow deploy/db/postgres/schema.")
+ts("Benchmark p95 latency per run", [(q(0.95, DBB, "", "store, label, op"), "{{label}}")], "s", log=True)
+ts("Benchmark throughput per run", [(f'sum by (store, label, op) (irate(dbbench_ops_total{{result="ok"}}[{RI}]))', "{{label}}")], "ops", log=True,
+   desc="irate: each run is a short-lived process, and rate() over a window longer than the run would average it down.")
+ts("Benchmark errors per run", [(f'sum by (store, label, op) (irate(dbbench_ops_total{{result="error"}}[{RI}])) or vector(0)', "{{label}}")], "ops")
+ts("PostgreSQL transactions per second (primary vs replica)", [(f"sum by (job) (rate(pg_stat_database_xact_commit{{{NB}}}[{RI}]))", "{{job}}")], "ops",
+   desc="The read replica step moves inbox and get reads from pg-primary to pg-replica.")
+ts("PostgreSQL rows scanned vs fetched by index", [
+    (f"sum by (job) (rate(pg_stat_database_tup_returned{{{NB}}}[{RI}]))", "{{job}} rows scanned (seq + index)"),
+    (f"sum by (job) (rate(pg_stat_database_tup_fetched{{{NB}}}[{RI}]))", "{{job}} rows fetched by index")], "ops",
+   desc="The live view of EXPLAIN: sequential scans make 'scanned' explode while 'fetched by index' stays flat.")
+ts("PostgreSQL connections by state", [(f"sum by (job, state) (pg_stat_activity_count{{{NB}}})", "{{job}} {{state}}")], "short",
+   desc="The pooling step compares 400 direct backends with PgBouncer's 20 server connections.")
+ts("PostgreSQL buffer cache hit ratio", [
+    (f"sum by (job) (rate(pg_stat_database_blks_hit{{{NB}}}[{RI}])) / (sum by (job) (rate(pg_stat_database_blks_hit{{{NB}}}[{RI}])) + sum by (job) (rate(pg_stat_database_blks_read{{{NB}}}[{RI}])))", "{{job}}")], "percentunit", ymax=1)
+ts("PostgreSQL rows written per second", [
+    (f"sum by (job) (rate(pg_stat_database_tup_inserted{{{NB}}}[{RI}]))", "{{job}} inserted"),
+    (f"sum by (job) (rate(pg_stat_database_tup_updated{{{NB}}}[{RI}]))", "{{job}} updated"),
+    (f"sum by (job) (rate(pg_stat_database_tup_deleted{{{NB}}}[{RI}]))", "{{job}} deleted")], "ops")
+ts("PostgreSQL replication lag", [('max(pg_replication_lag_seconds{job="pg-replica"})', "replica lag")], "s",
+   desc="Time since the last replayed transaction on the streaming replica. Reads routed there can be this stale.")
+ts("ScyllaDB coordinator p99 latency", [
+    (f"histogram_quantile(0.99, sum by (le) (rate(scylla_storage_proxy_coordinator_read_latency_bucket{{{SCY_STMT}}}[{RI}]))) / 1e6", "read p99"),
+    (f"histogram_quantile(0.99, sum by (le) (rate(scylla_storage_proxy_coordinator_write_latency_bucket{{{SCY_STMT}}}[{RI}]))) / 1e6", "write p99")], "s", log=True,
+   desc="Server-side latency inside ScyllaDB, excluding the network and the client driver.")
+ts("ScyllaDB CQL operations per second", [
+    (f"sum(rate(scylla_cql_reads[{RI}]))", "reads"), (f"sum(rate(scylla_cql_inserts[{RI}]))", "inserts"),
+    (f"sum(rate(scylla_cql_updates[{RI}]))", "updates")], "ops")
+ts("ScyllaDB shard utilization", [("scylla_reactor_utilization", "shard {{shard}}")], "percent",
+   desc="One line per CPU shard. Near 100% means that shard is the bottleneck.")
+
 # ---------------------------------------------------------------- relay & scheduler
 row("Outbox relay and scheduler")
 ts("Relay published to Kafka", [(f"sum(rate(relay_published_total[{RI}]))", "published/s")], "ops",
@@ -220,6 +259,12 @@ dash = {
     "refresh": "10s",
     "time": {"from": "now-30m", "to": "now"},
     "panels": panels,
+    "annotations": {"list": [
+        {"builtIn": 1, "datasource": {"type": "grafana", "uid": "-- Grafana --"}, "enable": True, "hide": True,
+         "iconColor": "rgba(0, 211, 255, 1)", "name": "Annotations & Alerts", "type": "dashboard"},
+        {"datasource": {"type": "grafana", "uid": "-- Grafana --"}, "enable": True, "iconColor": "#F2CC0C",
+         "name": "dbbench runs", "target": {"type": "tags", "tags": ["dbbench"], "limit": 500, "matchAny": True}},
+    ]},
 }
 
 out = os.path.join(os.path.dirname(__file__), "..", "deploy", "grafana", "dashboards", "notification-platform.json")

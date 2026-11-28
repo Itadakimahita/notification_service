@@ -1,0 +1,119 @@
+# SIS #3 database stack: PostgreSQL primary + streaming replica + PgBouncer, and ScyllaDB.
+# docker compose -f deploy/compose/db.yml up -d --wait
+# Every database gets the same budget: 2 dedicated cores (cpuset, not a CFS quota, which stalls bursts
+# of 32 backends for most of each 100 ms period and inflates p95/p99) and 3 GB. Postgres and ScyllaDB
+# never run at the same time, so they share cores 0-1.
+name: notif-db
+
+x-pg-config: &pg-config
+  - postgres
+  - -c
+  - shared_buffers=768MB
+  - -c
+  - effective_cache_size=2GB
+  - -c
+  - work_mem=16MB
+  - -c
+  - maintenance_work_mem=256MB
+  - -c
+  - random_page_cost=1.1
+  - -c
+  - max_connections=600
+  - -c
+  - wal_level=replica
+  - -c
+  - max_wal_senders=5
+  - -c
+  - max_wal_size=2GB
+  - -c
+  - track_io_timing=on
+  - -c
+  - shared_preload_libraries=pg_stat_statements
+
+services:
+  pg-primary:
+    image: postgres:17-alpine
+    command: *pg-config
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: notifications
+    ports: ["5433:5432"]
+    volumes:
+      - ../db/postgres/init-primary.sh:/docker-entrypoint-initdb.d/00-replication.sh:ro
+      - pg-primary:/var/lib/postgresql/data
+    cpuset: "0,1"
+    mem_limit: 3g
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  pg-replica:
+    image: postgres:17-alpine
+    entrypoint: ["/replica-entrypoint.sh"]
+    environment:
+      PGDATA: /var/lib/postgresql/data
+    ports: ["5434:5432"]
+    volumes:
+      - ../db/postgres/replica-entrypoint.sh:/replica-entrypoint.sh:ro
+      - pg-replica:/var/lib/postgresql/data
+    depends_on:
+      pg-primary: { condition: service_healthy }
+    cpuset: "2,3"
+    mem_limit: 3g
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      retries: 60
+
+  pgbouncer:
+    image: edoburu/pgbouncer:v1.26.1-p0
+    environment:
+      DB_HOST: pg-primary
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: "2000"
+      DEFAULT_POOL_SIZE: "20"
+      MAX_PREPARED_STATEMENTS: "200"
+    ports: ["6432:5432"]
+    depends_on:
+      pg-primary: { condition: service_healthy }
+    cpuset: "4"
+
+  scylla:
+    image: scylladb/scylla:6.2
+    command: --smp 2 --memory 2G --reserve-memory 500M --overprovisioned 1 --developer-mode 1 --api-address 0.0.0.0 --broadcast-rpc-address 127.0.0.1
+    ports: ["9042:9042", "19042:19042", "9180:9180"]
+    volumes:
+      - scylla:/var/lib/scylla
+    cpuset: "0,1"
+    mem_limit: 3g
+    healthcheck:
+      test: ["CMD-SHELL", "cqlsh -e 'SELECT now() FROM system.local' || exit 1"]
+      interval: 5s
+      retries: 60
+
+  pg-exporter-primary:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres:postgres@pg-primary:5432/postgres?sslmode=disable
+    ports: ["9187:9187"]
+    depends_on:
+      pg-primary: { condition: service_healthy }
+
+  pg-exporter-replica:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    environment:
+      DATA_SOURCE_NAME: postgresql://postgres:postgres@pg-replica:5432/postgres?sslmode=disable
+    ports: ["9188:9187"]
+    depends_on:
+      pg-replica: { condition: service_healthy }
+
+volumes:
+  pg-primary:
+  pg-replica:
+  scylla:

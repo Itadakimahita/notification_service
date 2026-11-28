@@ -21,6 +21,7 @@ One file per significant choice. Each states the context, the decision, why it b
 | [015](015-kubernetes.md) | Kustomize, KEDA on lag | Scale on the real backlog (not yet run on a cluster) |
 | [016](016-policy-model.md) | Categories, preferences, quiet hours, caps | Critical messages protected, fatigue controlled |
 | [017](017-rest-and-grpc.md) | REST public API, gRPC alongside for bulk producers | Measured: gRPC wins at saturation, REST cheaper at normal load |
+| [018](018-database-tuning.md) | PostgreSQL tuning ladder and ScyllaDB for status and inbox (SIS #3) | Measured before/after for indexes, schema, partitions, pooling, replica |
 
 ## Where the design is weakest
 

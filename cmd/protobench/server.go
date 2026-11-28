@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"fmt"
 	"hash/fnv"
 	"net"
 	"net/http"
 	"net/http/pprof"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -20,6 +22,8 @@ import (
 	"notification-service/internal/domain"
 	"notification-service/internal/ingest"
 	"notification-service/internal/store/dynamo"
+	"notification-service/internal/store/postgres"
+	"notification-service/internal/store/scylla"
 	"notification-service/internal/transport/grpcapi"
 	"notification-service/internal/transport/rest"
 )
@@ -106,7 +110,51 @@ func cpuNanos() int64 {
 	return ru.Utime.Nano() + ru.Stime.Nano()
 }
 
-// runServer serves the real REST router and gRPC server over an in-memory store, plus stats and metrics.
+type countingStore interface {
+	ingest.Store
+	stored() int64
+}
+
+func (m *memStore) stored() int64 { return m.count.Load() }
+
+// counted wraps a database store so the client can verify stored == acknowledged.
+type counted struct {
+	ingest.Store
+	n atomic.Int64
+}
+
+func (c *counted) Create(ctx context.Context, n *domain.Notification, key string) (string, bool, error) {
+	id, created, err := c.Store.Create(ctx, n, key)
+	if err == nil && created {
+		c.n.Add(1)
+	}
+	return id, created, err
+}
+
+func (c *counted) stored() int64 { return c.n.Load() }
+
+// openStore picks the backing store for the bench server.
+func openStore(kind string, delay time.Duration, retain int64, pgDSN string, pgLevel, pgConns int, scyllaHosts string) (countingStore, error) {
+	switch kind {
+	case "mem":
+		return newMemStore(delay, retain), nil
+	case "postgres":
+		pool, err := postgres.Connect(context.Background(), pgDSN, int32(pgConns)) //nolint:gosec // small flag value
+		if err != nil {
+			return nil, err
+		}
+		return &counted{Store: postgres.New(pool, nil, pgLevel)}, nil
+	case "scylla":
+		s, err := scylla.Connect(strings.Split(scyllaHosts, ","), 2)
+		if err != nil {
+			return nil, err
+		}
+		return &counted{Store: &scylla.Store{S: s, LWT: true}}, nil
+	}
+	return nil, fmt.Errorf("unknown store %q", kind)
+}
+
+// runServer serves the real REST router and gRPC server over the chosen store, plus stats and metrics.
 func runServer(args []string) error {
 	fs := flag.NewFlagSet("server", flag.ExitOnError)
 	restAddr := fs.String("rest", "127.0.0.1:18081", "REST listen address")
@@ -114,9 +162,17 @@ func runServer(args []string) error {
 	adminAddr := fs.String("admin", ":9111", "stats and /metrics address")
 	delay := fs.Duration("store-delay", 0, "artificial store latency per call")
 	retain := fs.Int64("retain", 20000, "notifications kept in memory; later ones are only counted")
+	storeKind := fs.String("store", "mem", "mem, postgres or scylla")
+	pgDSN := fs.String("pg-dsn", "postgres://postgres:postgres@localhost:5433/nb_step", "postgres DSN")
+	pgLevel := fs.Int("pg-level", postgres.SchemaPartitioned, "postgres schema level")
+	pgConns := fs.Int("pg-conns", 32, "postgres pool size")
+	scyllaHosts := fs.String("scylla-hosts", "127.0.0.1:9042", "scylla hosts")
 	_ = fs.Parse(args)
 
-	store := newMemStore(*delay, *retain)
+	store, err := openStore(*storeKind, *delay, *retain, *pgDSN, *pgLevel, *pgConns, *scyllaHosts)
+	if err != nil {
+		return err
+	}
 	svc := ingest.New(store)
 	authn := auth.New(map[string]string{benchKey: "bench"}, 1e9, 1e9)
 
@@ -133,7 +189,7 @@ func runServer(args []string) error {
 	admin.HandleFunc("/stats", func(w http.ResponseWriter, _ *http.Request) {
 		var ms runtime.MemStats
 		runtime.ReadMemStats(&ms)
-		_ = json.NewEncoder(w).Encode(serverStats{Stored: store.count.Load(), CPUNanos: cpuNanos(), Mallocs: ms.Mallocs, AllocBytes: ms.TotalAlloc, NumGC: ms.NumGC})
+		_ = json.NewEncoder(w).Encode(serverStats{Stored: store.stored(), CPUNanos: cpuNanos(), Mallocs: ms.Mallocs, AllocBytes: ms.TotalAlloc, NumGC: ms.NumGC})
 	})
 	go func() {
 		_ = (&http.Server{Addr: *adminAddr, Handler: admin, ReadHeaderTimeout: 5 * time.Second}).ListenAndServe()

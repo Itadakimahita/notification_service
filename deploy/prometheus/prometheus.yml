@@ -35,3 +35,11 @@ scrape_configs:
     static_configs: [{ targets: ["host.docker.internal:9111"] }]
   - job_name: protobench-client
     static_configs: [{ targets: ["host.docker.internal:9112", "host.docker.internal:9113", "host.docker.internal:9114"] }]
+  - job_name: dbbench
+    static_configs: [{ targets: ["host.docker.internal:9115"] }]
+  - job_name: pg-primary
+    static_configs: [{ targets: ["host.docker.internal:9187"] }]
+  - job_name: pg-replica
+    static_configs: [{ targets: ["host.docker.internal:9188"] }]
+  - job_name: scylla
+    static_configs: [{ targets: ["host.docker.internal:9180"] }]
