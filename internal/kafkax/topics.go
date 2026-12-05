@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,7 +80,28 @@ func AllTopics() []TopicSpec {
 			specs = append(specs, TopicSpec{RetryTopic(c, d), 12, week})
 		}
 	}
+	if limit, err := strconv.Atoi(os.Getenv("KAFKA_PARTITIONS_MAX")); err == nil && limit > 0 {
+		for i := range specs {
+			specs[i].Partitions = min(specs[i].Partitions, int32(limit)) //nolint:gosec // small positive env value
+		}
+	}
 	return specs
+}
+
+// PartitionMismatches returns topics whose existing partition count differs from the spec.
+func PartitionMismatches(ctx context.Context, adm *kadm.Client, specs []TopicSpec) (map[string][2]int32, error) {
+	details, err := adm.ListTopics(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][2]int32{}
+	for _, s := range specs {
+		d, ok := details[s.Name]
+		if ok && int32(len(d.Partitions)) != s.Partitions { //nolint:gosec // partition counts are small
+			out[s.Name] = [2]int32{int32(len(d.Partitions)), s.Partitions} //nolint:gosec // partition counts are small
+		}
+	}
+	return out, nil
 }
 
 // EnsureTopics creates missing topics and leaves existing ones untouched.

@@ -10,6 +10,8 @@ scrape_configs:
     static_configs: [{ targets: ["host.docker.internal:9101"] }]
   - job_name: relay
     static_configs: [{ targets: ["host.docker.internal:9102"] }]
+  - job_name: persister
+    static_configs: [{ targets: ["host.docker.internal:9116"] }]
   - job_name: router
     static_configs: [{ targets: ["host.docker.internal:9103"] }]
   - job_name: worker

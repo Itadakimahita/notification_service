@@ -34,3 +34,13 @@ func Load[T any]() (T, error) {
 	err := env.Parse(&c)
 	return c, err
 }
+
+type CacheRedis struct {
+	CacheAddr string `env:"CACHE_REDIS_ADDR" envDefault:"localhost:6381"`
+}
+
+type Scylla struct {
+	Hosts            []string `env:"SCYLLA_HOSTS" envSeparator:"," envDefault:"localhost:9042"`
+	Keyspace         string   `env:"SCYLLA_KEYSPACE" envDefault:"notif_live"`
+	DisableDiscovery bool     `env:"SCYLLA_DISABLE_DISCOVERY"`
+}

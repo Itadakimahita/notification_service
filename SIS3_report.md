@@ -1,5 +1,7 @@
 # SIS #3: database tuning (PostgreSQL vs ScyllaDB)
 
+> **SIS #4 (scale-out and resilience):** Kafka-first write-behind, ScyllaDB hot store, two-tier caching with leases, load shedding, kind with HPA + KEDA. See [SIS4_report.md](SIS4_report.md).
+
 **Task:** design the schema and indexes for the workload, analyse query plans with EXPLAIN ANALYZE, apply partitioning, read replicas and connection pooling, and submit a before/after benchmark with p95/p99 and an explanation of every gain.
 
 > **Caveat: CPU quota throttling.** The databases were capped with Docker's `cpus: 2`, which is a CFS quota, not dedicated cores. During one 10 s unread run Postgres was throttled in **125 of 131** scheduler periods. An A/B on the same query with 2 pinned cores (`cpuset: "0,1"`) gave **908 → 1,545 req/s (+70%)**, p95 97 → 70 ms, p99 115–157 → 100 ms, and zero throttling. So the absolute p95/p99 values below are inflated, especially Postgres' (32+ backends burn the quota fastest; ScyllaDB runs only 2 reactor threads). Every before/after comparison was measured under the same conditions, so the direction and the causes of each gain stand, but cross-database tail comparisons are not reliable. `deploy/compose/db.yml` now uses `cpuset`. Rerunning `scripts/sis3.sh` gives unthrottled numbers.

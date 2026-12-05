@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
+	"github.com/gocql/gocql"
 	"github.com/twmb/franz-go/pkg/kadm"
 
 	"notification-service/internal/app"
@@ -19,7 +22,9 @@ type cfg struct {
 	config.Kafka
 	config.Dynamo
 	config.S3
-	Replication int16 `env:"KAFKA_REPLICATION" envDefault:"3"`
+	Replication int16    `env:"KAFKA_REPLICATION" envDefault:"3"`
+	ScyllaHosts []string `env:"SCYLLA_HOSTS" envSeparator:","`
+	ScyllaCQL   string   `env:"SCYLLA_SCHEMA" envDefault:"deploy/db/scylla/live.cql"`
 }
 
 // main creates DynamoDB tables and Kafka topics idempotently.
@@ -60,6 +65,18 @@ func main() {
 			return fmt.Errorf("kafka: %w", err)
 		}
 		rt.Log.Info("kafka topics ready", "count", len(specs))
+		if diff, err := kafkax.PartitionMismatches(rt.Ctx, adm, specs); err == nil {
+			for name, d := range diff {
+				rt.Log.Warn("existing topic has a different partition count; recreate it to apply", "topic", name, "existing", d[0], "wanted", d[1])
+			}
+		}
+
+		if len(c.ScyllaHosts) > 0 {
+			if err := retry(rt.Ctx, func() error { return applyCQL(c.ScyllaHosts, c.ScyllaCQL) }); err != nil {
+				return fmt.Errorf("scylla: %w", err)
+			}
+			rt.Log.Info("scylla schema ready", "file", c.ScyllaCQL)
+		}
 		return nil
 	})
 }
@@ -78,4 +95,35 @@ func retry(ctx context.Context, fn func() error) error {
 		}
 	}
 	return err
+}
+
+// applyCQL runs every statement of a CQL file against the cluster without a default keyspace.
+func applyCQL(hosts []string, path string) error {
+	raw, err := os.ReadFile(path) //nolint:gosec // operator-provided schema path
+	if err != nil {
+		return err
+	}
+	cluster := gocql.NewCluster(hosts...)
+	cluster.Timeout = 30 * time.Second
+	cluster.DisableInitialHostLookup = true
+	sess, err := cluster.CreateSession()
+	if err != nil {
+		return err
+	}
+	defer sess.Close()
+	for _, stmt := range strings.Split(string(raw), ";") {
+		var lines []string
+		for _, l := range strings.Split(stmt, "\n") {
+			if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "--") {
+				lines = append(lines, l)
+			}
+		}
+		if len(lines) == 0 {
+			continue
+		}
+		if err := sess.Query(strings.Join(lines, "\n")).Exec(); err != nil {
+			return fmt.Errorf("%s: %w", strings.TrimSpace(lines[0]), err)
+		}
+	}
+	return nil
 }

@@ -11,12 +11,12 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: relay
+  name: persister
 spec:
   maxUnavailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: relay
+      app.kubernetes.io/name: persister
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

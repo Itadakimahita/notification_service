@@ -20,6 +20,25 @@ spec:
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
+  name: persister
+spec:
+  scaleTargetRef:
+    name: persister
+  minReplicaCount: 2
+  maxReplicaCount: 48
+  cooldownPeriod: 300
+  triggers:
+    - type: kafka
+      metadata:
+        bootstrapServers: kafka.notifications.svc:9092
+        consumerGroup: persister
+        topic: notifications.requested
+        lagThreshold: "1000"
+        activationLagThreshold: "10"
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
   name: status
 spec:
   scaleTargetRef:

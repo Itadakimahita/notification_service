@@ -3,6 +3,8 @@ package worker
 import (
 	"context"
 	"log/slog"
+	"math/rand/v2"
+	"os"
 	"strconv"
 	"time"
 
@@ -17,6 +19,17 @@ import (
 
 const dueHeader = "due_at_ms"
 
+var jitterOff = os.Getenv("RETRY_JITTER") == "off"
+
+// jittered spreads a retry delay over [d/2, d) ("equal jitter") so messages that failed together do not retry together.
+func jittered(d time.Duration) time.Duration {
+	if jitterOff || d <= 1 {
+		return d
+	}
+	half := d / 2
+	return half + rand.N(d-half)
+}
+
 type Consumer struct {
 	Worker      *Worker
 	Client      *kgo.Client
@@ -24,10 +37,20 @@ type Consumer struct {
 	Parallelism int
 	BatchSize   int
 	Waits       bool
+	part        *kafkax.Partitioned
+}
+
+// Partitioned switches the consumer to per-partition pipelines and returns the client options they need.
+func (c *Consumer) Partitioned(perPartition int) []kgo.Opt {
+	c.part = kafkax.NewPartitioned(perPartition, c.handle, c.Log)
+	return c.part.Opts()
 }
 
 // Run consumes a lane or retry tier and processes messages in parallel batches.
 func (c *Consumer) Run(ctx context.Context) error {
+	if c.part != nil {
+		return c.part.Run(ctx, c.Client)
+	}
 	return kafkax.ProcessBatches(ctx, c.Client, c.BatchSize, c.Parallelism, c.handle, c.Log)
 }
 
@@ -78,7 +101,7 @@ func (c *Consumer) records(res *Result) []*kgo.Record {
 			Topic:   kafkax.RetryTopic(ch, r.Delay),
 			Key:     []byte(r.Msg.UserId),
 			Value:   val,
-			Headers: []kgo.RecordHeader{{Key: dueHeader, Value: []byte(strconv.FormatInt(c.Worker.Now().Add(r.Delay).UnixMilli(), 10))}},
+			Headers: []kgo.RecordHeader{{Key: dueHeader, Value: []byte(strconv.FormatInt(c.Worker.Now().Add(jittered(r.Delay)).UnixMilli(), 10))}},
 		})
 	}
 	if d := res.Dead; d != nil {

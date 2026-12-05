@@ -6,7 +6,7 @@ export S3_ENDPOINT ?= http://localhost:9300
 export REDIS_ADDR ?= localhost:6380
 export OTEL_EXPORTER_OTLP_ENDPOINT ?= localhost:4317
 
-.PHONY: run stop up down logs migrate build test test-unit lint proto tidy images k8s-test loadtest chaos protobench sis3
+.PHONY: run stop up down logs migrate build test test-unit lint proto tidy images k8s-test loadtest chaos protobench sis3 kind-up kind-down sis4
 
 up:
 	$(COMPOSE) up -d --wait
@@ -40,7 +40,7 @@ tidy:
 	go mod tidy
 
 images:
-	for s in api relay router scheduler status inapp campaign lagexporter worker mockprovider migrate; do \
+	for s in api persister router scheduler status inapp campaign lagexporter worker mockprovider migrate; do \
 		docker build --build-arg SERVICE=$$s -t notif-$$s:dev . || exit 1; \
 	done
 
@@ -64,3 +64,12 @@ protobench:
 
 sis3:
 	SEED=1 ./scripts/sis3.sh scylla && ./scripts/sis3.sh postgres && ./scripts/sis3.sh grpc
+
+kind-up:
+	./scripts/kind.sh up
+
+kind-down:
+	./scripts/kind.sh down
+
+sis4:
+	./scripts/sis4.sh all

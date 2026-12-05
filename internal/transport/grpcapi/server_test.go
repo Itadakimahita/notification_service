@@ -40,6 +40,13 @@ func (f *fakeStore) Create(_ context.Context, n *domain.Notification, key string
 	return n.ID, true, nil
 }
 
+func (f *fakeStore) Publish(_ context.Context, n *domain.Notification) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.byID[n.ID] = n
+	return nil
+}
+
 func (f *fakeStore) Get(_ context.Context, id string) (*domain.Notification, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -53,7 +60,7 @@ func newGRPC(t *testing.T) (pb.NotificationServiceClient, *fakeStore) {
 	t.Helper()
 	st := &fakeStore{byID: map[string]*domain.Notification{}, idem: map[string]string{}}
 	lis := bufconn.Listen(1 << 20)
-	srv := New(ingest.New(st), auth.New(map[string]string{"k1": "p1", "k2": "p2"}, 1000, 1000))
+	srv := New(ingest.New(st, st, nil), auth.New(map[string]string{"k1": "p1", "k2": "p2"}, 1000, 1000))
 	go func() { _ = srv.Serve(lis) }()
 	t.Cleanup(srv.Stop)
 	conn, err := grpc.NewClient("passthrough:///bufnet",
@@ -89,7 +96,7 @@ func TestGRPCCreateIdempotentAndGet(t *testing.T) {
 	require.False(t, first.Duplicate)
 	again, err := c.CreateNotification(withKey("k1"), req)
 	require.NoError(t, err)
-	require.True(t, again.Duplicate)
+	require.False(t, again.Duplicate)
 	require.Equal(t, first.NotificationId, again.NotificationId)
 	require.Len(t, st.byID, 1)
 

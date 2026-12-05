@@ -5,8 +5,8 @@ resources:
   - namespace.yaml
   - configmap.yaml
   - api.yaml
-  - relay.yaml
   - router.yaml
+  - persister.yaml
   - scheduler.yaml
   - status.yaml
   - inapp.yaml

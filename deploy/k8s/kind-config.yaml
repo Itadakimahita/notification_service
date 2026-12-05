@@ -5,5 +5,7 @@ nodes:
     extraPortMappings:
       - containerPort: 30081
         hostPort: 8081
+      - containerPort: 30051
+        hostPort: 50051
   - role: worker
   - role: worker

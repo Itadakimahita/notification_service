@@ -139,6 +139,10 @@ func checkOverlay(t *testing.T, dir string, external ...string) (deployments map
 func TestBaseManifestsAreConsistent(t *testing.T) {
 	deployments, objs := checkOverlay(t, "base", "notif-secrets")
 	require.Len(t, deployments, 12)
+	require.NotContains(t, deployments, "relay", "the Kafka-first API publishes directly; relay is not deployed")
+	require.Contains(t, deployments, "persister")
+	requireScaledObject(t, objs, "persister", "notifications.requested")
+	requireGRPCPort(t, objs)
 
 	for _, o := range objs {
 		if o.kind() != "ScaledObject" || !strings.HasPrefix(o.name(), "worker-") {
@@ -167,15 +171,58 @@ func TestBaseManifestsAreConsistent(t *testing.T) {
 	}
 }
 
-func TestLocalOverlayIsSelfContained(t *testing.T) {
-	deployments, objs := checkOverlay(t, "overlays/local")
+func requireScaledObject(t *testing.T, objs []object, name, topic string) {
+	t.Helper()
 	for _, o := range objs {
-		require.NotEqual(t, "HorizontalPodAutoscaler", o.kind(), "metrics-server is not available on kind")
-		require.NotEqual(t, "ScaledObject", o.kind(), "the KEDA operator is not available on kind")
+		if o.kind() == "ScaledObject" && o.name() == name {
+			triggers, _ := dig(o, "spec", "triggers").([]any)
+			require.NotEmpty(t, triggers, name)
+			require.Equal(t, topic, str(dig(triggers[0], "metadata", "topic")), name)
+			return
+		}
 	}
-	for _, dep := range []string{"kafka", "dynamodb", "redis", "mailpit", "mockprovider"} {
+	t.Fatalf("missing ScaledObject %s", name)
+}
+
+func requireGRPCPort(t *testing.T, objs []object) {
+	t.Helper()
+	for _, o := range objs {
+		if o.kind() != "Service" || o.name() != "api" {
+			continue
+		}
+		ports, _ := dig(o, "spec", "ports").([]any)
+		for _, p := range ports {
+			if str(dig(p, "name")) == "grpc" {
+				require.EqualValues(t, 50051, dig(p, "port"))
+				return
+			}
+		}
+	}
+	t.Fatal("api Service must expose the grpc port 50051")
+}
+
+func TestLocalOverlayRunsOnKindWithAutoscalers(t *testing.T) {
+	deployments, objs := checkOverlay(t, "overlays/local")
+	kinds := map[string]int{}
+	for _, o := range objs {
+		kinds[o.kind()]++
+		if o.kind() == "ScaledObject" {
+			triggers, _ := dig(o, "spec", "triggers").([]any)
+			for _, tr := range triggers {
+				require.Contains(t, str(dig(tr, "metadata", "bootstrapServers")), "host.docker.internal", o.name())
+			}
+		}
+	}
+	require.Equal(t, 2, kinds["HorizontalPodAutoscaler"], "api and inapp scale on CPU")
+	require.Equal(t, 7, kinds["ScaledObject"], "router, persister, status and four workers scale on lag")
+	for _, dep := range []string{"mockprovider", "persister", "kube-state-metrics", "prometheus-agent"} {
 		require.Contains(t, deployments, dep)
 	}
+	for _, dep := range []string{"kafka", "dynamodb", "redis", "mailpit"} {
+		require.NotContains(t, deployments, dep, "%s runs in docker compose, not in kind", dep)
+	}
+	requireScaledObject(t, objs, "persister", "notifications.requested")
+	requireGRPCPort(t, objs)
 	for n, d := range deployments {
 		if dig(d, "spec", "replicas") != nil {
 			require.EqualValues(t, 1, dig(d, "spec", "replicas"), n)
@@ -183,7 +230,9 @@ func TestLocalOverlayIsSelfContained(t *testing.T) {
 		containers, _ := dig(d, "spec", "template", "spec", "containers").([]any)
 		for _, c := range containers {
 			img := str(c.(map[string]any)["image"])
-			require.False(t, strings.HasSuffix(img, ":latest"), "%s: local images must be tagged :dev, got %s", n, img)
+			if strings.HasPrefix(img, "notif-") {
+				require.True(t, strings.HasSuffix(img, ":dev"), "%s: local images must be tagged :dev, got %s", n, img)
+			}
 		}
 	}
 }

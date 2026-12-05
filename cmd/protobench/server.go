@@ -110,21 +110,35 @@ func cpuNanos() int64 {
 	return ru.Utime.Nano() + ru.Stime.Nano()
 }
 
+type benchStore interface {
+	Create(ctx context.Context, n *domain.Notification, idemKey string) (string, bool, error)
+	Get(ctx context.Context, id string) (*domain.Notification, error)
+}
+
 type countingStore interface {
-	ingest.Store
+	benchStore
 	stored() int64
+}
+
+// storePublisher lets the synchronous SIS #3 stores sit behind the Kafka-first ingest API.
+type storePublisher struct{ benchStore }
+
+// Publish stores the notification synchronously, keyed by its deterministic id.
+func (p storePublisher) Publish(ctx context.Context, n *domain.Notification) error {
+	_, _, err := p.Create(ctx, n, n.ID)
+	return err
 }
 
 func (m *memStore) stored() int64 { return m.count.Load() }
 
 // counted wraps a database store so the client can verify stored == acknowledged.
 type counted struct {
-	ingest.Store
+	benchStore
 	n atomic.Int64
 }
 
 func (c *counted) Create(ctx context.Context, n *domain.Notification, key string) (string, bool, error) {
-	id, created, err := c.Store.Create(ctx, n, key)
+	id, created, err := c.benchStore.Create(ctx, n, key)
 	if err == nil && created {
 		c.n.Add(1)
 	}
@@ -143,13 +157,13 @@ func openStore(kind string, delay time.Duration, retain int64, pgDSN string, pgL
 		if err != nil {
 			return nil, err
 		}
-		return &counted{Store: postgres.New(pool, nil, pgLevel)}, nil
+		return &counted{benchStore: postgres.New(pool, nil, pgLevel)}, nil
 	case "scylla":
 		s, err := scylla.Connect(strings.Split(scyllaHosts, ","), 2)
 		if err != nil {
 			return nil, err
 		}
-		return &counted{Store: &scylla.Store{S: s, LWT: true}}, nil
+		return &counted{benchStore: &scylla.Store{S: s, LWT: true}}, nil
 	}
 	return nil, fmt.Errorf("unknown store %q", kind)
 }
@@ -173,7 +187,7 @@ func runServer(args []string) error {
 	if err != nil {
 		return err
 	}
-	svc := ingest.New(store)
+	svc := ingest.New(storePublisher{store}, store, nil)
 	authn := auth.New(map[string]string{benchKey: "bench"}, 1e9, 1e9)
 
 	lis, err := net.Listen("tcp", *grpcAddr)

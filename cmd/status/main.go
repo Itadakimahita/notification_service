@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -10,16 +11,18 @@ import (
 	"github.com/twmb/franz-go/pkg/kgo"
 
 	"notification-service/internal/app"
+	"notification-service/internal/cache"
 	"notification-service/internal/config"
 	"notification-service/internal/kafkax"
 	"notification-service/internal/status"
-	"notification-service/internal/store/dynamo"
+	"notification-service/internal/store/scylla"
 )
 
 type cfg struct {
 	config.Base
 	config.Kafka
-	config.Dynamo
+	config.CacheRedis
+	config.Scylla
 	Addr        string `env:"STATUS_ADDR" envDefault:":8082"`
 	WebhookKeys string `env:"WEBHOOK_KEYS" envDefault:"mock:mock-webhook-key"`
 	BatchSize   int    `env:"STATUS_BATCH_SIZE" envDefault:"1000"`
@@ -46,12 +49,6 @@ func main() {
 	}
 
 	app.Run(c.Base, nil, func(rt app.Runtime) error {
-		awsCfg, err := dynamo.LoadAWS(rt.Ctx, c.Dynamo)
-		if err != nil {
-			return err
-		}
-		db := dynamo.NewClient(awsCfg, c.Dynamo)
-
 		kc, err := kafkax.NewClient(c.Brokers,
 			kgo.ConsumerGroup("status"),
 			kgo.ConsumeTopics(kafkax.TopicStatus),
@@ -81,8 +78,15 @@ func main() {
 			}
 		}()
 
+		sess, err := scylla.ConnectLive(c.Hosts, c.Keyspace, c.DisableDiscovery)
+		if err != nil {
+			return fmt.Errorf("scylla: %w", err)
+		}
+		defer sess.Close()
+		crdb := cache.NewClient(c.CacheAddr)
+		defer func() { _ = crdb.Close() }()
 		consumer := &status.Consumer{
-			Store: dynamo.NewStatuses(db, dynamo.NewTables(c.TablePrefix)), Client: kc, Log: rt.Log,
+			Store: scylla.NewHot(sess), Cache: cache.NewRecent(crdb, 10*time.Minute), Client: kc, Log: rt.Log,
 			BatchSize: c.BatchSize, Parallelism: c.Parallelism,
 		}
 		return consumer.Run(rt.Ctx)

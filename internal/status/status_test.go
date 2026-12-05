@@ -13,6 +13,8 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pb "notification-service/gen/go/notification/v1"
+	"notification-service/internal/cache"
+	"notification-service/internal/domain"
 )
 
 func ev(nid, ch, st string) *pb.StatusEvent {
@@ -79,4 +81,33 @@ func TestWebhookAuthValidationAndPublish(t *testing.T) {
 func TestWebhookReportsKafkaFailure(t *testing.T) {
 	h := (&Webhook{Kafka: &fakeProducer{err: context.DeadlineExceeded}, Keys: map[string]string{"mock": "k"}, Now: time.Now}).Router()
 	require.Equal(t, 503, post(h, "mock", "k", `{"notification_id":"n","channel":"push","status":"delivered"}`).Code)
+}
+
+type fakeApplier struct{ calls int }
+
+func (f *fakeApplier) Apply(context.Context, string, string, domain.Status, string) error {
+	f.calls++
+	return nil
+}
+
+type fakeCache struct{ ups []cache.StatusUpdate }
+
+func (f *fakeCache) ApplyStatus(_ context.Context, ups []cache.StatusUpdate) {
+	f.ups = append(f.ups, ups...)
+}
+
+func TestHandleUpdatesCacheWithCoalescedRanks(t *testing.T) {
+	store, c := &fakeApplier{}, &fakeCache{}
+	cons := &Consumer{Store: store, Cache: c, Parallelism: 4}
+	var recs []*kgo.Record
+	for _, e := range []*pb.StatusEvent{ev("n1", "push", "QUEUED"), ev("n1", "push", "DELIVERED"), ev("n1", "push", "SENT")} {
+		val, _ := proto.Marshal(e)
+		recs = append(recs, &kgo.Record{Value: val})
+	}
+	_, err := cons.handle(context.Background(), recs)
+	require.NoError(t, err)
+	require.Equal(t, 1, store.calls)
+	require.Len(t, c.ups, 1)
+	require.Equal(t, domain.StatusDelivered, c.ups[0].Status)
+	require.Equal(t, domain.StatusDelivered.Rank(), c.ups[0].Rank)
 }

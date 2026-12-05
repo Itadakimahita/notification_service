@@ -23,9 +23,11 @@ const (
 )
 
 var (
-	ErrNotFound = errors.New("notification not found")
-	ErrPersist  = errors.New("failed to persist notification")
-	ErrLoad     = errors.New("failed to load notification")
+	ErrNotFound    = errors.New("notification not found")
+	ErrPersist     = errors.New("failed to persist notification")
+	ErrLoad        = errors.New("failed to load notification")
+	ErrUnavailable = errors.New("accept path unavailable")
+	ErrOverloaded  = errors.New("overloaded")
 )
 
 // ValidationError is a client mistake in the request; transports map it to 400 / InvalidArgument.
@@ -35,9 +37,18 @@ func (e *ValidationError) Error() string { return e.msg }
 
 func invalid(format string, a ...any) error { return &ValidationError{msg: fmt.Sprintf(format, a...)} }
 
-type Store interface {
-	Create(ctx context.Context, n *domain.Notification, idemKey string) (string, bool, error)
+type Publisher interface {
+	Publish(ctx context.Context, n *domain.Notification) error
+}
+
+type Reader interface {
 	Get(ctx context.Context, id string) (*domain.Notification, error)
+}
+
+type Cache interface {
+	Put(ctx context.Context, n *domain.Notification)
+	Fill(ctx context.Context, n *domain.Notification)
+	Get(ctx context.Context, id string) (*domain.Notification, bool)
 }
 
 // Input is a transport-neutral notification request.
@@ -65,16 +76,20 @@ type ItemResult struct {
 }
 
 type Service struct {
-	store Store
-	now   func() time.Time
+	pub    Publisher
+	reader Reader
+	cache  Cache
+	now    func() time.Time
 }
 
-// New builds the ingestion service shared by the REST and gRPC transports.
-func New(store Store) *Service {
-	return &Service{store: store, now: time.Now}
+const cacheTimeout = 50 * time.Millisecond
+
+// New builds the Kafka-first ingestion service shared by the REST and gRPC transports; cache may be nil.
+func New(pub Publisher, reader Reader, cache Cache) *Service {
+	return &Service{pub: pub, reader: reader, cache: cache, now: time.Now}
 }
 
-// Accept validates one request and durably stores it as an accepted notification.
+// Accept validates one request, publishes it to Kafka and returns once the brokers acknowledged it.
 func (s *Service) Accept(ctx context.Context, producer string, in Input) (Result, error) {
 	ctx, span := otel.Tracer("ingest").Start(ctx, "notification.accept")
 	defer span.End()
@@ -82,15 +97,28 @@ func (s *Service) Accept(ctx context.Context, producer string, in Input) (Result
 	if err != nil {
 		return Result{}, err
 	}
+	n.ID = domain.NotificationID(producer, in.IdempotencyKey)
 	span.SetAttributes(attribute.String("notification_id", n.ID))
 	carrier := propagation.MapCarrier{}
 	otel.GetTextMapPropagator().Inject(ctx, carrier)
 	n.TraceParent = carrier.Get("traceparent")
-	id, created, err := s.store.Create(ctx, n, in.IdempotencyKey)
-	if err != nil {
-		return Result{}, ErrPersist
+	if err := s.pub.Publish(ctx, n); err != nil {
+		if ctx.Err() != nil {
+			return Result{}, ctx.Err()
+		}
+		return Result{}, ErrUnavailable
 	}
-	return Result{NotificationID: id, Duplicate: !created}, nil
+	if s.cache != nil {
+		go s.cacheOp(func(c context.Context) { s.cache.Put(c, n) })
+	}
+	return Result{NotificationID: n.ID}, nil
+}
+
+// cacheOp runs a cache write detached from the request with a short timeout so it never delays the caller.
+func (s *Service) cacheOp(fn func(context.Context)) {
+	ctx, cancel := context.WithTimeout(context.Background(), cacheTimeout)
+	defer cancel()
+	fn(ctx)
 }
 
 // AcceptBatch runs Accept over items with a bounded worker pool and keeps per-item results in order.
@@ -119,15 +147,27 @@ func (s *Service) AcceptBatch(ctx context.Context, producer string, items []Inpu
 	return results, nil
 }
 
-// Get returns a notification owned by producer; other producers' notifications look missing.
+// Get returns a notification owned by producer from the cache or the store; other producers' notifications look missing.
 func (s *Service) Get(ctx context.Context, producer, id string) (*domain.Notification, error) {
-	n, err := s.store.Get(ctx, id)
+	if s.cache != nil {
+		if n, ok := s.cache.Get(ctx, id); ok {
+			if n.Producer != producer {
+				return nil, ErrNotFound
+			}
+			return n, nil
+		}
+	}
+	n, err := s.reader.Get(ctx, id)
 	switch {
 	case errors.Is(err, dynamo.ErrNotFound):
 		return nil, ErrNotFound
 	case err != nil:
 		return nil, ErrLoad
-	case n.Producer != producer:
+	}
+	if s.cache != nil {
+		go s.cacheOp(func(c context.Context) { s.cache.Fill(c, n) })
+	}
+	if n.Producer != producer {
 		return nil, ErrNotFound
 	}
 	return n, nil

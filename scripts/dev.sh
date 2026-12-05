@@ -10,7 +10,7 @@ export S3_ENDPOINT=${S3_ENDPOINT:-http://localhost:9300}
 export OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT-}
 
 RUN=.run
-SERVICES="api relay router scheduler status inapp campaign lagexporter mockprovider worker"
+SERVICES="api persister router scheduler status inapp campaign lagexporter mockprovider worker"
 
 start() {
   mkdir -p "$RUN" bin
@@ -22,7 +22,7 @@ start() {
     echo $! > "$RUN/$name.pid"
   }
   launch mockprovider MOCK_WEBHOOK_URL=http://localhost:8082/v1/webhooks/mock bin/mockprovider
-  for s in api relay router scheduler status inapp campaign lagexporter; do launch "$s" bin/"$s"; done
+  for s in api persister router scheduler status inapp campaign lagexporter; do launch "$s" bin/"$s"; done
   launch worker-push ADMIN_ADDR=:9104 bin/worker --channel push
   launch worker-email ADMIN_ADDR=:9114 bin/worker --channel email
   launch worker-sms ADMIN_ADDR=:9134 bin/worker --channel sms

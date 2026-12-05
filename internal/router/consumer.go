@@ -34,10 +34,20 @@ type Consumer struct {
 	Log         *slog.Logger
 	Parallelism int
 	BatchSize   int
+	part        *kafkax.Partitioned
+}
+
+// Partitioned switches the consumer to per-partition pipelines and returns the client options they need.
+func (c *Consumer) Partitioned(perPartition int) []kgo.Opt {
+	c.part = kafkax.NewPartitioned(perPartition, c.handleRecord, c.Log)
+	return c.part.Opts()
 }
 
 // Run consumes requested events, routing them in parallel batches and committing after outputs are produced.
 func (c *Consumer) Run(ctx context.Context) error {
+	if c.part != nil {
+		return c.part.Run(ctx, c.Client)
+	}
 	return kafkax.ProcessBatches(ctx, c.Client, c.BatchSize, c.Parallelism, c.handleRecord, c.Log)
 }
 

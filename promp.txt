@@ -1,0 +1,6 @@
+ /ecc:prp-plan [Image #1] - we should do this task, when you re going to implement take the example of real highload notirications services of different apps, google, instagram, linkedin, etc.
+you also have to save the results if theres metrics add it to grafana and screenshot it and add it to report
+
+when you re going to implement ask me every realization method for example the strategy of caching and invalidation, ask everything about how kafka is going to be setup and how its going to be used, etc.
+
+this project is in studying purpose so you can ask me for every implementation logic

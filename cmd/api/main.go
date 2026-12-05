@@ -9,14 +9,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	"google.golang.org/grpc"
 
 	"notification-service/internal/app"
 	"notification-service/internal/auth"
 	"notification-service/internal/blob"
+	"notification-service/internal/cache"
 	"notification-service/internal/config"
 	"notification-service/internal/ingest"
+	"notification-service/internal/kafkax"
+	"notification-service/internal/overload"
 	"notification-service/internal/store/dynamo"
+	"notification-service/internal/store/scylla"
 	"notification-service/internal/transport/grpcapi"
 	"notification-service/internal/transport/rest"
 	"notification-service/internal/users"
@@ -25,8 +29,11 @@ import (
 type cfg struct {
 	config.Base
 	config.Dynamo
-	config.Redis
+	config.Kafka
+	config.CacheRedis
+	config.Scylla
 	config.S3
+	AcceptMode  string  `env:"ACCEPT_MODE" envDefault:"kafka"`
 	ListenAddr  string  `env:"API_ADDR" envDefault:":8081"`
 	GRPCAddr    string  `env:"GRPC_ADDR" envDefault:":50051"`
 	APIKeys     string  `env:"API_KEYS" envDefault:"demo:demo-key"`
@@ -54,8 +61,7 @@ func main() {
 		keys[key] = producer
 	}
 
-	var repo *dynamo.Notifications
-	ready := func(ctx context.Context) error { return repo.Ping(ctx) }
+	var ready func(ctx context.Context) error
 
 	app.Run(c.Base, ready, func(rt app.Runtime) error {
 		awsCfg, err := dynamo.LoadAWS(rt.Ctx, c.Dynamo)
@@ -64,24 +70,41 @@ func main() {
 		}
 		db := dynamo.NewClient(awsCfg, c.Dynamo)
 		tables := dynamo.NewTables(c.TablePrefix)
-		repo = dynamo.NewNotifications(db, tables)
-		rdb := redis.NewClient(&redis.Options{Addr: c.Redis.Addr})
-		defer func() { _ = rdb.Close() }()
-		userSvc := users.NewService(dynamo.NewUsers(db, tables), rdb, 5*time.Minute)
+		kc, err := kafkax.NewClient(c.Brokers, kafkax.ProducerOpts()...)
+		if err != nil {
+			return fmt.Errorf("kafka: %w", err)
+		}
+		defer kafkax.Close(kc, 10*time.Second)
+		ready = func(ctx context.Context) error { return kc.Ping(ctx) }
+		sess, err := scylla.ConnectLive(c.Hosts, c.Keyspace, c.DisableDiscovery)
+		if err != nil {
+			return fmt.Errorf("scylla: %w", err)
+		}
+		defer sess.Close()
+		hot := scylla.NewHot(sess)
+		crdb := cache.NewClient(c.CacheAddr)
+		defer func() { _ = crdb.Close() }()
+		userSvc := users.NewService(dynamo.NewUsers(db, tables), crdb, 5*time.Minute)
+		go userSvc.Subscribe(rt.Ctx)
 
+		var pub ingest.Publisher = ingest.NewKafkaPublisher(kc)
+		if c.AcceptMode == "sync-scylla" {
+			pub = &ingest.SyncPublisher{Writer: hot, Next: pub}
+		}
 		authn := auth.New(keys, c.ProducerRPS, c.ProducerBst)
-		svc := ingest.New(repo)
+		svc := ingest.New(pub, hot, cache.NewRecent(crdb, 10*time.Minute))
+		rt.Log.Info("accept mode", "mode", c.AcceptMode)
 		restSrv := rest.NewServer(rest.Deps{
 			Ingest:    svc,
 			Users:     userSvc,
 			Templates: dynamo.NewTemplates(db, tables),
-			Inbox:     dynamo.NewInbox(db, tables),
+			Inbox:     hot,
 			Campaigns: dynamo.NewCampaigns(db, tables),
 			Blob:      blob.New(awsCfg, c.S3.Endpoint, c.S3.Bucket),
 			Auth:      authn,
 		})
 		srv := &http.Server{Addr: c.ListenAddr, Handler: restSrv.Router(), ReadHeaderTimeout: 5 * time.Second}
-		grpcSrv := grpcapi.New(svc, authn)
+		grpcSrv := grpcapi.New(svc, authn, grpc.ChainUnaryInterceptor(overload.UnaryInterceptor(overload.New())), grpcapi.KeepaliveFromEnv())
 		lis, err := net.Listen("tcp", c.GRPCAddr)
 		if err != nil {
 			return fmt.Errorf("grpc listen: %w", err)

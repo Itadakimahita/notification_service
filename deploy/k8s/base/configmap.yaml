@@ -15,3 +15,20 @@ data:
   OTEL_EXPORTER_OTLP_ENDPOINT: ""
   MARKETING_DAILY_CAP: "3"
   PROVIDER_RPS: "20000"
+  CACHE_REDIS_ADDR: redis-cache.notifications.svc:6379
+  SCYLLA_HOSTS: scylla.notifications.svc:9042
+  SCYLLA_KEYSPACE: notif_live
+  SCYLLA_DISABLE_DISCOVERY: "false"
+  KAFKA_PARTITIONS_MAX: "0"
+  KAFKA_LINGER: 2ms
+  PPROF: "0"
+  ACCEPT_MODE: kafka
+  CONSUMER_MODE: partition
+  RETRY_JITTER: "on"
+  LIMITER: "on"
+  RECENT_CACHE: "on"
+  USER_L1: "on"
+  CACHE_LEASE: "on"
+  GRPC_MAX_CONN_AGE: 30s
+  PERSIST_BATCH: "500"
+  PERSIST_WAIT: 50ms

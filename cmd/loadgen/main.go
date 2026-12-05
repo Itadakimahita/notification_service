@@ -59,6 +59,7 @@ func main() {
 	maxInflight := flag.Int("max-inflight", 2000, "cap on concurrent requests")
 	verifyN := flag.Int("verify", 2000, "sampled notifications to verify (0 disables)")
 	verifyWait := flag.Duration("verify-timeout", 90*time.Second, "how long to wait for terminal states")
+	seedOnly := flag.Bool("seed-only", false, "seed users and templates, then exit (used before k6 runs)")
 	flag.Parse()
 
 	c := &client{base: *url, key: *key, http: &http.Client{Timeout: 10 * time.Second, Transport: &http.Transport{
@@ -68,6 +69,9 @@ func main() {
 
 	fmt.Printf("seeding %d users and templates...\n", *users)
 	seed(ctx, c, *users, chs)
+	if *seedOnly {
+		return
+	}
 
 	var (
 		mu        sync.Mutex

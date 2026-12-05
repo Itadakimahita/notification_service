@@ -48,3 +48,13 @@ func NewNotification(producer, userID, templateID string, cat Category, prio Pri
 	n.ComputeTTL()
 	return n
 }
+
+var idNamespace = uuid.MustParse("6f1c2a4e-8b3d-4c7a-9e21-5d0f7b8a3c19")
+
+// NotificationID derives a deterministic UUIDv5 from producer and idempotency key, or a UUIDv7 when no key is given.
+func NotificationID(producer, idemKey string) string {
+	if idemKey == "" {
+		return uuid.Must(uuid.NewV7()).String()
+	}
+	return uuid.NewSHA1(idNamespace, []byte(producer+":"+idemKey)).String()
+}

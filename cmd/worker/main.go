@@ -10,12 +10,14 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"notification-service/internal/app"
+	"notification-service/internal/cache"
 	"notification-service/internal/channels"
 	"notification-service/internal/config"
 	"notification-service/internal/domain"
 	"notification-service/internal/kafkax"
 	"notification-service/internal/ratelimit"
 	"notification-service/internal/store/dynamo"
+	"notification-service/internal/store/scylla"
 	"notification-service/internal/users"
 	"notification-service/internal/worker"
 )
@@ -25,6 +27,10 @@ type cfg struct {
 	config.Kafka
 	config.Dynamo
 	config.Redis
+	config.CacheRedis
+	config.Scylla
+	ConsumerMode string        `env:"CONSUMER_MODE" envDefault:"partition"`
+	PerPartition int           `env:"PARTITION_PARALLELISM" envDefault:"16"`
 	Channel      string        `env:"WORKER_CHANNEL"`
 	HighWorkers  int           `env:"HIGH_PARALLELISM" envDefault:"150"`
 	LowWorkers   int           `env:"LOW_PARALLELISM" envDefault:"50"`
@@ -70,6 +76,11 @@ func main() {
 		rdb := redis.NewClient(&redis.Options{Addr: c.Redis.Addr, PoolSize: 200})
 		defer func() { _ = rdb.Close() }()
 
+		crdb := cache.NewClient(c.CacheAddr)
+		defer func() { _ = crdb.Close() }()
+		devices := users.NewService(dynamo.NewUsers(db, tables), crdb, 5*time.Minute)
+		go devices.Subscribe(rt.Ctx)
+
 		var sender channels.Sender
 		switch ch {
 		case domain.ChannelPush:
@@ -79,7 +90,12 @@ func main() {
 		case domain.ChannelEmail:
 			sender = &channels.Email{Addr: c.SMTPAddr, From: c.EmailFrom, Timeout: c.SendTimeout}
 		case domain.ChannelInApp:
-			sender = &channels.InApp{Inbox: dynamo.NewInbox(db, tables), RDB: rdb}
+			sess, err := scylla.ConnectLive(c.Hosts, c.Keyspace, c.DisableDiscovery)
+			if err != nil {
+				return fmt.Errorf("scylla: %w", err)
+			}
+			defer sess.Close()
+			sender = &channels.InApp{Inbox: scylla.NewHot(sess), RDB: rdb}
 		}
 
 		limiter := func(p domain.Priority, rate float64) worker.Limiter {
@@ -95,7 +111,7 @@ func main() {
 				domain.PriorityLow:  limiter(domain.PriorityLow, c.ProviderRPS*(1-c.HighShare)),
 			},
 			Breaker:     worker.NewBreaker("provider-" + c.Channel),
-			Devices:     users.NewService(dynamo.NewUsers(db, tables), rdb, 5*time.Minute),
+			Devices:     devices,
 			DeviceID:    dynamo.DeviceID,
 			MaxAttempts: c.MaxAttempts,
 			SendTimeout: c.SendTimeout,
@@ -110,14 +126,20 @@ func main() {
 				kgo.DisableAutoCommit(),
 				kgo.FetchMaxWait(250 * time.Millisecond),
 			}
-			if !retry {
+			cn := &worker.Consumer{Worker: w, Log: rt.Log, Parallelism: parallelism, BatchSize: c.BatchSize, Waits: retry}
+			switch {
+			case c.ConsumerMode != "batch":
+				opts = []kgo.Opt{kgo.ConsumerGroup(group), kgo.ConsumeTopics(topic), kgo.FetchMaxWait(250 * time.Millisecond)}
+				opts = append(opts, cn.Partitioned(c.PerPartition)...)
+			case !retry:
 				opts = append(opts, kgo.BlockRebalanceOnPoll())
 			}
 			kc, err := kafkax.NewClient(c.Brokers, opts...)
 			if err != nil {
 				return nil, err
 			}
-			return &worker.Consumer{Worker: w, Client: kc, Log: rt.Log, Parallelism: parallelism, BatchSize: c.BatchSize, Waits: retry}, nil
+			cn.Client = kc
+			return cn, nil
 		}
 
 		var consumers []*worker.Consumer

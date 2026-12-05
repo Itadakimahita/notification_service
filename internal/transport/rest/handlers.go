@@ -75,6 +75,12 @@ func ingestError(w http.ResponseWriter, err error) {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, ingest.ErrNotFound):
 		httpx.Error(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, ingest.ErrUnavailable):
+		w.Header().Set("Retry-After", "1")
+		httpx.Error(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, ingest.ErrOverloaded):
+		w.Header().Set("Retry-After", "1")
+		httpx.Error(w, http.StatusTooManyRequests, err.Error())
 	default:
 		httpx.Error(w, http.StatusInternalServerError, err.Error())
 	}

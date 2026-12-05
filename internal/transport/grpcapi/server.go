@@ -3,6 +3,7 @@ package grpcapi
 import (
 	"context"
 	"errors"
+	"os"
 	"path"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -66,14 +68,29 @@ func authInterceptor(a *auth.Authenticator) grpc.UnaryServerInterceptor {
 	}
 }
 
+// KeepaliveFromEnv caps connection age (GRPC_MAX_CONN_AGE, default 30s) so clients reconnect and spread over new pods.
+func KeepaliveFromEnv() grpc.ServerOption {
+	age := 30 * time.Second
+	if d, err := time.ParseDuration(os.Getenv("GRPC_MAX_CONN_AGE")); err == nil && d > 0 {
+		age = d
+	}
+	return grpc.KeepaliveParams(keepalive.ServerParameters{MaxConnectionAge: age, MaxConnectionAgeGrace: 10 * time.Second})
+}
+
 // toStatus maps service errors to gRPC status codes.
-func toStatus(err error) error {
+func toStatus(ctx context.Context, err error) error {
 	var ve *ingest.ValidationError
 	switch {
 	case errors.As(err, &ve):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, ingest.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
+	case errors.Is(err, ingest.ErrUnavailable):
+		_ = grpc.SetHeader(ctx, metadata.Pairs("retry-after", "1"))
+		return status.Error(codes.Unavailable, err.Error())
+	case errors.Is(err, ingest.ErrOverloaded):
+		_ = grpc.SetHeader(ctx, metadata.Pairs("retry-after", "1"))
+		return status.Error(codes.ResourceExhausted, err.Error())
 	default:
 		return status.Error(codes.Internal, err.Error())
 	}
@@ -82,7 +99,7 @@ func toStatus(err error) error {
 func (s *server) CreateNotification(ctx context.Context, req *apiv1.CreateNotificationRequest) (*apiv1.CreateNotificationResponse, error) {
 	res, err := s.ingest.Accept(ctx, auth.Producer(ctx), fromProto(req))
 	if err != nil {
-		return nil, toStatus(err)
+		return nil, toStatus(ctx, err)
 	}
 	return &apiv1.CreateNotificationResponse{NotificationId: res.NotificationID, Duplicate: res.Duplicate}, nil
 }
@@ -94,7 +111,7 @@ func (s *server) BatchCreateNotifications(ctx context.Context, req *apiv1.BatchC
 	}
 	res, err := s.ingest.AcceptBatch(ctx, auth.Producer(ctx), items)
 	if err != nil {
-		return nil, toStatus(err)
+		return nil, toStatus(ctx, err)
 	}
 	out := make([]*apiv1.BatchItemResult, len(res))
 	for i, r := range res {
@@ -110,7 +127,7 @@ func (s *server) BatchCreateNotifications(ctx context.Context, req *apiv1.BatchC
 func (s *server) GetNotification(ctx context.Context, req *apiv1.GetNotificationRequest) (*apiv1.GetNotificationResponse, error) {
 	n, err := s.ingest.Get(ctx, auth.Producer(ctx), req.GetNotificationId())
 	if err != nil {
-		return nil, toStatus(err)
+		return nil, toStatus(ctx, err)
 	}
 	return &apiv1.GetNotificationResponse{Notification: toProto(n)}, nil
 }

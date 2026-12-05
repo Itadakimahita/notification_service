@@ -12,21 +12,27 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	pb "notification-service/gen/go/notification/v1"
+	"notification-service/internal/cache"
 	"notification-service/internal/domain"
 	"notification-service/internal/kafkax"
 )
 
 var (
 	received = promauto.NewCounter(prometheus.CounterOpts{Name: "status_events_total", Help: "Status events consumed."})
-	applied  = promauto.NewCounter(prometheus.CounterOpts{Name: "status_updates_total", Help: "DynamoDB status updates after coalescing."})
+	applied  = promauto.NewCounter(prometheus.CounterOpts{Name: "status_updates_total", Help: "Store status updates after coalescing."})
 )
 
 type Applier interface {
 	Apply(ctx context.Context, nid, channel string, st domain.Status, detail string) error
 }
 
+type StatusCache interface {
+	ApplyStatus(ctx context.Context, ups []cache.StatusUpdate)
+}
+
 type Consumer struct {
 	Store       Applier
+	Cache       StatusCache
 	Client      *kgo.Client
 	Log         *slog.Logger
 	BatchSize   int
@@ -87,6 +93,14 @@ func (c *Consumer) handle(ctx context.Context, recs []*kgo.Record) ([]*kgo.Recor
 	}
 	wg.Wait()
 	applied.Add(float64(len(merged)))
+	if c.Cache != nil {
+		ups := make([]cache.StatusUpdate, len(merged))
+		for i, e := range merged {
+			st := domain.Status(e.Status)
+			ups[i] = cache.StatusUpdate{ID: e.NotificationId, Channel: e.Channel, Status: st, Rank: st.Rank(), Detail: e.Detail}
+		}
+		c.Cache.ApplyStatus(ctx, ups)
+	}
 	return nil, nil
 }
 

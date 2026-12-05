@@ -1,6 +1,7 @@
 package kafkax
 
 import (
+	"os"
 	"time"
 
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -27,4 +28,13 @@ func Close(cl *kgo.Client, d time.Duration) {
 	case <-done:
 	case <-time.After(d):
 	}
+}
+
+// ProducerOpts returns producer batching settings: linger from KAFKA_LINGER (default 2ms) and a 5s delivery timeout.
+func ProducerOpts() []kgo.Opt {
+	linger := 2 * time.Millisecond
+	if d, err := time.ParseDuration(os.Getenv("KAFKA_LINGER")); err == nil && d >= 0 {
+		linger = d
+	}
+	return []kgo.Opt{kgo.ProducerLinger(linger), kgo.RecordDeliveryTimeout(5 * time.Second)}
 }

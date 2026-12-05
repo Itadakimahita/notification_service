@@ -9,12 +9,15 @@ import (
 	"notification-service/internal/blob"
 	"notification-service/internal/campaign"
 	"notification-service/internal/config"
+	"notification-service/internal/ingest"
+	"notification-service/internal/kafkax"
 	"notification-service/internal/store/dynamo"
 )
 
 type cfg struct {
 	config.Base
 	config.Dynamo
+	config.Kafka
 	config.S3
 	Workers int `env:"CAMPAIGN_WORKERS" envDefault:"32"`
 }
@@ -36,12 +39,17 @@ func main() {
 			return err
 		}
 		db := dynamo.NewClient(awsCfg, c.Dynamo)
+		kc, err := kafkax.NewClient(c.Brokers, kafkax.ProducerOpts()...)
+		if err != nil {
+			return err
+		}
+		defer kafkax.Close(kc, 10*time.Second)
 		tables := dynamo.NewTables(c.TablePrefix)
 		host, _ := os.Hostname()
 		r := &campaign.Runner{
 			Store:   dynamo.NewCampaigns(db, tables),
 			Source:  blob.New(awsCfg, c.S3.Endpoint, c.S3.Bucket),
-			Emitter: dynamo.NewNotifications(db, tables),
+			Emitter: &ingest.CampaignEmitter{Pub: ingest.NewKafkaPublisher(kc)},
 			Leases:  dynamo.NewLeases(db, tables, 30*time.Second),
 			Owner:   fmt.Sprintf("%s-%d", host, os.Getpid()),
 			Log:     rt.Log,

@@ -14,10 +14,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
 	"github.com/twmb/franz-go/pkg/kgo"
-	"google.golang.org/protobuf/proto"
 
-	events "notification-service/gen/go/notification/v1"
 	"notification-service/internal/domain"
+	"notification-service/internal/kafkax"
 	"notification-service/internal/store/dynamo"
 )
 
@@ -205,32 +204,12 @@ func toKafka(records []sttypes.Record, topic string) ([]*kgo.Record, error) {
 		if err := dsattr.UnmarshalMap(rec.Dynamodb.NewImage, &n); err != nil {
 			return nil, err
 		}
-		val, err := proto.Marshal(requestedEvent(&n))
+		kr, err := kafkax.RequestedRecord(&n)
 		if err != nil {
 			return nil, err
 		}
-		rec := &kgo.Record{
-			Topic:   topic,
-			Key:     []byte(n.UserID),
-			Value:   val,
-			Headers: []kgo.RecordHeader{{Key: "notification_id", Value: []byte(n.ID)}},
-		}
-		if n.TraceParent != "" {
-			rec.Headers = append(rec.Headers, kgo.RecordHeader{Key: "traceparent", Value: []byte(n.TraceParent)})
-		}
-		out = append(out, rec)
+		kr.Topic = topic
+		out = append(out, kr)
 	}
 	return out, nil
-}
-
-func requestedEvent(n *domain.Notification) *events.NotificationRequested {
-	channels := make([]string, len(n.Channels))
-	for i, c := range n.Channels {
-		channels[i] = string(c)
-	}
-	return &events.NotificationRequested{
-		NotificationId: n.ID, Producer: n.Producer, UserId: n.UserID, TemplateId: n.TemplateID,
-		Category: string(n.Category), Priority: string(n.Priority), Channels: channels, Data: n.Data,
-		SendAt: n.SendAt, ExpiresAt: n.ExpiresAt, CreatedAt: n.CreatedAt,
-	}
 }
