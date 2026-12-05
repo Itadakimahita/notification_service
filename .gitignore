@@ -6,3 +6,6 @@ bin/
 .vscode/
 .DS_Store
 .run/
+/migrate
+/persister
+/loadgen
