@@ -157,6 +157,33 @@ A real bug was caught here: the lease test showed two store loads for one key. A
 - **Async processing held.** Every accepted request was published to Kafka (`accept_publish_total{result="ok"}` = 7,798, no publish errors), and the persister wrote them behind the API at batch speed with no lost rows.
 - **Latency is high for a laptop.** The API pod has a 250m CPU request on a laptop that also runs kind, 3 Kafka brokers, ScyllaDB, DynamoDB Local, Prometheus, Grafana and k6. The tail (p95 1.33 s) is mostly queueing in the one API pod before the second pod arrived. That's the reasoned first bottleneck (section 8), to confirm with a pprof profile in a longer run.
 
+**Grafana (row "SIS #4: scale-out and resilience")**, captured after a second short run at 13:55 (50 → 100 → 150 req/s). The window shows both runs: the first at 13:33–13:36, the second at 13:55.
+
+Accept rate by gRPC result: `OK` vs `ResourceExhausted` (shed by the limiter).
+
+![Accept rate by result](images/sis4/accept-rate-by-result.png)
+
+Server-side accept latency p50/p95/p99. In the first run the p99 sat at ~2.5 s while one API pod queued requests, and fell once the second pod arrived. In the second run, with consumers already scaled, p95/p99 stayed under ~0.5 s.
+
+![Accept latency p50/p95/p99](images/sis4/accept-latency-server.png)
+
+HPA and KEDA scaling. The API HPA (CPU) went from 1 to 2 replicas. The KEDA scalers (Kafka lag) scaled the consumers further: status to 4 pods, router to 3, worker-push and worker-inapp to 3 each. The lag-based scalers reacted to the backlog, not to CPU, as designed.
+
+![HPA desired vs current](images/sis4/hpa-desired-vs-current.png)
+
+![Replicas per deployment](images/sis4/replicas-per-deployment.png)
+
+Adaptive limiter: limit vs in-flight and rejections per second by priority. **Finding:** the limit first grew (up to 2.6K) while latency was low, then collapsed to its floor (~20) when the single API pod's latency jumped, and it stayed near the floor afterwards. In-flight requests (73) sat above the limit, which is why most rejections hit high priority by volume. The gradient reacts to every latency rise on a noisy laptop, so the floor is too low and recovery too slow. Next step: raise the minimum limit (e.g. 100), smooth the long RTT window more, or reset the baseline after scale-out.
+
+![Adaptive limiter](images/sis4/limiter-shedding.png)
+
+Reconciliation: accepted vs persisted vs status events (cumulative counters).
+- **Persisted follows accepted** during the run (both ~7.5K at 13:35), so write-behind kept up with the API at these rates. The Prometheus counts above confirm it: 7,782 persisted of 7,798 accepted, with the rest still in the last batch.
+- **Caveat about the panel:** the "accepted" line drops to ~5K after 13:36. That isn't data loss. HPA scaled the API back down and the removed pod's counter series disappeared, so a plain `sum` of cumulative counters undercounts. The panel should use `sum(increase(...[$__range]))` instead.
+- **Measured status amplification:** about **53K status events for ~7.5K notifications, roughly 7 per notification**. Coalescing in the status service cut that to **~38K Scylla writes (−28%)**. This confirms the "status amplification" bottleneck from section 8 with real numbers: the status stream is about 7× the accept stream.
+
+![Reconciliation](images/sis4/reconciliation.png)
+
 Not done in this short run (time limit): the A/B comparisons per rubric item (`scripts/sis4.sh async|cache-get|cache-users|consumers|jitter|shed|chaos`), the HPA-off baseline, and the Grafana screenshots.
 
 ## 8. Bottleneck analysis
