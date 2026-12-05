@@ -11,5 +11,5 @@ RUN test -n "$SERVICE" && go build -trimpath -ldflags="-s -w" -o /out/service ./
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/service /service
-USER nonroot:nonroot
+USER 65532:65532
 ENTRYPOINT ["/service"]
